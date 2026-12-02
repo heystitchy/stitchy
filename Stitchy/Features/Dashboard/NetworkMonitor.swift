@@ -34,13 +34,14 @@ final class NetworkMonitor {
         monitor.start(queue: .main)
     }
 
+    /// CoreWLAN can block for tens of milliseconds, so the read runs off the main thread.
     func refreshSignal() {
-        guard kind == .wifi, let rssi = CWWiFiClient.shared().interface()?.rssiValue(), rssi != 0 else {
-            signal = nil
-            return
+        guard kind == .wifi else { signal = nil; return }
+        Task {
+            let rssi = await Task.detached(priority: .utility) { CWWiFiClient.shared().interface()?.rssiValue() ?? 0 }.value
+            // -90 dBm (unusable) ... -50 dBm (excellent)
+            signal = rssi == 0 ? nil : min(max((Double(rssi) + 90) / 40, 0.05), 1)
         }
-        // -90 dBm (unusable) ... -50 dBm (excellent)
-        signal = min(max((Double(rssi) + 90) / 40, 0.05), 1)
     }
 
     var title: String {

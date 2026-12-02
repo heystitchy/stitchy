@@ -50,16 +50,15 @@ builds and publishing releases.
 
 ## App icon
 
-The logo is a single ribbon folded into a hexagonal "S", in electric blue and ice.
-Its geometry lives in `Scripts/make-logo-svg.py`:
+The logo is a knot of four interlocking hooks in electric blue (#176BFF), woven
+over and under, on a light rounded tile. Its geometry lives in `Scripts/make-logo-svg.py`:
 
 ```bash
 python3 Scripts/make-logo-svg.py   # docs/logo: geometry.json, SVGs, animated SVG, preview.html
 ```
 
-Outputs in `docs/logo/`: `stitchy-mark.svg` (the ribbon alone), `stitchy-icon.svg`
-(on its tile), `stitchy-icon-animated.svg` (a loop: rests, unfolds, folds back, with a
-shine while resting; still under Reduce Motion) and `preview.html` to watch it in a browser.
+Outputs in `docs/logo/`: `stitchy-mark.svg` (the knot alone, blue), `stitchy-mark-mono.svg` (black), `stitchy-icon.svg`
+(on its tile), `stitchy-icon-animated.svg` (a loop: each hook draws itself in, holds, then withdraws) and `preview.html` to watch it in a browser.
 The app icon is drawn from the same `geometry.json`:
 
 ```bash

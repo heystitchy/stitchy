@@ -17,13 +17,14 @@ enum AnimationStyle: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Springs tuned to stay close to critically damped: a hint of life, no wobble.
+    /// Opening has a soft, Dynamic Island-like bounce; closing settles without overshoot.
     func expand(reduceMotion: Bool) -> Animation {
         if reduceMotion { return .easeInOut(duration: 0.18) }
         switch self {
-        case .natural: return .spring(response: 0.42, dampingFraction: 0.82)
-        case .snappy: return .spring(response: 0.3, dampingFraction: 0.86)
-        case .gentle: return .spring(response: 0.58, dampingFraction: 0.85)
+        // blendDuration keeps a quick hover in-and-out continuous instead of restarting the spring.
+        case .natural: return .spring(response: 0.46, dampingFraction: 0.78, blendDuration: 0.15)
+        case .snappy: return .spring(response: 0.34, dampingFraction: 0.82, blendDuration: 0.1)
+        case .gentle: return .spring(response: 0.6, dampingFraction: 0.76, blendDuration: 0.2)
         case .minimal: return .easeOut(duration: 0.2)
         }
     }
@@ -31,9 +32,10 @@ enum AnimationStyle: String, CaseIterable, Identifiable, Sendable {
     func collapse(reduceMotion: Bool) -> Animation {
         if reduceMotion { return .easeInOut(duration: 0.16) }
         switch self {
-        case .natural: return .spring(response: 0.36, dampingFraction: 0.9)
-        case .snappy: return .spring(response: 0.26, dampingFraction: 0.92)
-        case .gentle: return .spring(response: 0.5, dampingFraction: 0.92)
+        // A small settle as it tucks back into the notch, never a wobble.
+        case .natural: return .spring(response: 0.38, dampingFraction: 0.88, blendDuration: 0.15)
+        case .snappy: return .spring(response: 0.3, dampingFraction: 0.9, blendDuration: 0.1)
+        case .gentle: return .spring(response: 0.48, dampingFraction: 0.86, blendDuration: 0.2)
         case .minimal: return .easeIn(duration: 0.16)
         }
     }
@@ -159,6 +161,8 @@ final class AppSettings {
     /// Opt-in: Apple Events (Automation permission) for artwork, position and controls.
     var musicControlsEnabled = false { didSet { save(musicControlsEnabled, "musicControlsEnabled") } }
     var trackChangeAlerts = true { didSet { save(trackChangeAlerts, "trackChangeAlerts") } }
+    /// Expanded island: solid black at the top melting into frosted glass below.
+    var dynamicGlass = true { didSet { save(dynamicGlass, "dynamicGlass") } }
 
     // Timers & focus
     var timerDuration = 300.0 { didSet { save(timerDuration, "timerDuration") } }
@@ -302,6 +306,7 @@ final class AppSettings {
         showPrivacyActivity = b("showPrivacyActivity", true)
         musicControlsEnabled = b("musicControlsEnabled", false)
         trackChangeAlerts = b("trackChangeAlerts", true)
+        dynamicGlass = b("dynamicGlass", true)
         timerDuration = n("timerDuration", 300)
         focusMinutes = n("focusMinutes", 25)
         shortBreakMinutes = n("shortBreakMinutes", 5)

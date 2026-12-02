@@ -171,12 +171,14 @@ final class LockScreenArtController {
     }
 }
 
-/// How a cover sits on the screen: fill it edge to edge, unless that would crop away
-/// more than `maxCrop` of the cover (very wide or tall art), then show it whole.
+/// How a cover sits on the screen: shown whole, like Droppy and Apple's
+/// full-screen art, so nothing is cut off the top or sides. Only art whose
+/// shape almost matches the screen (cropping at most `maxCrop`, e.g. a 16:9
+/// video frame) fills edge to edge.
 enum ArtPlacement {
     struct Placement: Equatable { let size: CGSize; let fills: Bool }
 
-    nonisolated static func place(_ image: CGSize, in screen: CGSize, maxCrop: CGFloat = 0.42) -> Placement {
+    nonisolated static func place(_ image: CGSize, in screen: CGSize, maxCrop: CGFloat = 0.12) -> Placement {
         guard image.width > 0, image.height > 0 else { return Placement(size: screen, fills: true) }
         let fill = max(screen.width / image.width, screen.height / image.height)
         let drawn = CGSize(width: image.width * fill, height: image.height * fill)
@@ -186,13 +188,59 @@ enum ArtPlacement {
         return Placement(size: CGSize(width: image.width * fit, height: image.height * fit), fills: false)
     }
 
-    /// Soft edges on all four sides for a cover shown whole.
-    static var featherMask: some View {
-        Rectangle().fill(.black)
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1),
-                                         .init(color: .black, location: 0.9), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1),
-                                         .init(color: .black, location: 0.9), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+    /// Soft edges for a cover shown whole, only on the sides where the blurred
+    /// backdrop shows: a cover that touches the top and bottom keeps them sharp.
+    static func featherMask(art: CGSize, screen: CGSize) -> some View {
+        let sides = art.width < screen.width - 1, ends = art.height < screen.height - 1
+        func fade(_ on: Bool) -> [Gradient.Stop] {
+            on ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.16),
+                  .init(color: .black, location: 0.84), .init(color: .clear, location: 1)]
+               : [.init(color: .black, location: 0), .init(color: .black, location: 1)]
+        }
+        return Rectangle().fill(.black)
+            .mask(LinearGradient(stops: fade(ends), startPoint: .top, endPoint: .bottom))
+            .mask(LinearGradient(stops: fade(sides), startPoint: .leading, endPoint: .trailing))
+    }
+}
+
+/// Fills the screen around a cover shown whole with the cover's own outer
+/// pixels: its edge strips are stretched out to the screen edges and blurred,
+/// so the art seems to carry on instead of sitting in a box.
+struct EdgeExtension: View {
+    let image: NSImage
+    let art: CGSize
+    let screen: CGSize
+
+    var body: some View {
+        let sides = art.width < screen.width - 1
+        let gutter = sides ? (screen.width - art.width) / 2 : (screen.height - art.height) / 2
+        let reach = gutter + (sides ? art.width : art.height) * 0.18   // runs under the cover's fade
+        ZStack {
+            Color.black
+            if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let w = CGFloat(cg.width), h = CGFloat(cg.height)
+                // 6% of the cover's edge: enough colour to stretch, little enough to keep it the edge.
+                let first = sides ? CGRect(x: 0, y: 0, width: max(1, w * 0.06), height: h) : CGRect(x: 0, y: 0, width: w, height: max(1, h * 0.06))
+                let last = sides ? CGRect(x: w - first.width, y: 0, width: first.width, height: h) : CGRect(x: 0, y: h - first.height, width: w, height: first.height)
+                strip(cg.cropping(to: first), size: sides ? CGSize(width: reach, height: art.height) : CGSize(width: art.width, height: reach))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: sides ? .leading : .top)
+                strip(cg.cropping(to: last), size: sides ? CGSize(width: reach, height: art.height) : CGSize(width: art.width, height: reach))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: sides ? .trailing : .bottom)
+            }
+        }
+        .frame(width: screen.width, height: screen.height)
+        .blur(radius: 40, opaque: true)
+        .overlay(Color.black.opacity(0.12))
+        .clipped()
+    }
+
+    /// An edge strip stretched across its gutter and the full screen in the other direction.
+    @ViewBuilder private func strip(_ cg: CGImage?, size: CGSize) -> some View {
+        if let cg {
+            let sides = art.width < screen.width - 1
+            Image(decorative: cg, scale: 1).resizable().interpolation(.medium)
+                .frame(width: sides ? size.width : screen.width, height: sides ? screen.height : size.height)
+        }
     }
 }
 
@@ -225,13 +273,16 @@ struct LockScreenArtView: View {
             if music.track != nil {
                 ZStack(alignment: .topLeading) {
                     fill(music.artwork, size: geo.size)
-                    // Soft edges: a blurred copy shows only at the far left and right.
-                    fill(music.artwork, size: geo.size)
+                    // Soft edges for a cover that fills: a blurred copy shows only at the far left and
+                    // right. A cover shown whole already sits on a blurred backdrop, so it gets none.
+                    if Self.fills(music.artwork, in: geo.size) {
+                        fill(music.artwork, size: geo.size)
                         .blur(radius: 55)
                         .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.06),
                                                      .init(color: .clear, location: 0.3), .init(color: .clear, location: 0.7),
                                                      .init(color: .black, location: 0.94), .init(color: .black, location: 1)],
                                              startPoint: .leading, endPoint: .trailing))
+                    }
                     LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0), .init(color: .clear, location: 0.18),
                                            .init(color: .clear, location: 0.5), .init(color: .black.opacity(0.55), location: 0.75),
                                            .init(color: .black.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
@@ -261,6 +312,10 @@ struct LockScreenArtView: View {
         }
     }
 
+    private static func fills(_ image: NSImage?, in size: CGSize) -> Bool {
+        image.map { ArtPlacement.place($0.size, in: size).fills } ?? true
+    }
+
     /// Apple Music-style lyrics on the right, on a frosted panel: a blurred copy of the cover
     /// (drawn here, so the blur works inside the lock-screen window) with a light tint.
     private func lyricsPanel(_ size: CGSize) -> some View {
@@ -288,13 +343,11 @@ struct LockScreenArtView: View {
             let placement = ArtPlacement.place(source, in: size)
             ZStack {
                 if !placement.fills, !sharpOnly {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: size.width, height: size.height).clipped()
-                        .blur(radius: 60).overlay(Color.black.opacity(0.2))
+                    EdgeExtension(image: image, art: placement.size, screen: size)
                 }
                 Image(nsImage: image).resizable().interpolation(.high).antialiased(true)
                     .frame(width: placement.size.width, height: placement.size.height)
-                    .mask { placement.fills ? AnyView(Color.black) : AnyView(ArtPlacement.featherMask) }
+                    .mask { placement.fills ? AnyView(Color.black) : AnyView(ArtPlacement.featherMask(art: placement.size, screen: size)) }
             }
             .frame(width: size.width, height: size.height)
             .clipped()

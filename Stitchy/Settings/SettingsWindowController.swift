@@ -12,6 +12,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.services = services
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
+        // Keep one window title instead of following the selected tab (which showed "Untitled").
+        tabs.canPropagateSelectedChildViewControllerTitle = false
+        tabs.title = "Stitchy Settings"
         func page(_ title: String, _ symbol: String, height: CGFloat, _ view: some View) {
             let host = NSHostingController(rootView: view.stitchyEnvironment(services).frame(width: 540, height: height))
             // Fixed size: automatic sizing recomputed the Form's size on every
@@ -34,6 +37,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
         window.toolbarStyle = .preference
+        window.title = "Stitchy Settings"
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self

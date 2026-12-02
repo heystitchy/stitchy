@@ -383,7 +383,7 @@ private struct LyricsExpandedView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 20)
             }
         case .loading:
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingRing(color: .secondaryLabelColor, animating: true).frame(width: 16, height: 16).frame(maxWidth: .infinity, maxHeight: .infinity)
         default:
             Text("No lyrics found for this song.").font(.system(size: 13)).foregroundStyle(Color.secondaryText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -477,7 +477,7 @@ private struct QueueView: View {
         case .unavailable(let message):
             Text(message).font(.system(size: 12)).foregroundStyle(Color.secondaryText).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loading, .idle:
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingRing(color: .secondaryLabelColor, animating: true).frame(width: 16, height: 16).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Stitchy</title>
+  <defs></defs>
+  <mask id="k0" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><g stroke="#000" stroke-width="108.0" stroke-linecap="butt"><line x1="577.98" y1="307.42" x2="406.02" y2="479.4"/><line x1="426.02" y1="736.58" x2="597.98" y2="564.6"/></g></mask>
+  <path d="M492.0,393.41 A98.0,98.0 0 1 0 324.7,463.3 L512.0,650.59" pathLength="1" mask="url(#k0)" fill="none" stroke="#111111" stroke-width="76.0" stroke-linecap="butt"/>
+  <mask id="k1" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><g stroke="#000" stroke-width="108.0" stroke-linecap="butt"><line x1="716.58" y1="577.98" x2="544.6" y2="406.02"/><line x1="287.42" y1="426.02" x2="459.4" y2="597.98"/></g></mask>
+  <path d="M630.59,492.0 A98.0,98.0 0 1 0 560.7,324.7 L373.41,512.0" pathLength="1" mask="url(#k1)" fill="none" stroke="#111111" stroke-width="76.0" stroke-linecap="butt"/>
+  <mask id="k2" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><g stroke="#000" stroke-width="108.0" stroke-linecap="butt"><line x1="446.02" y1="716.58" x2="617.98" y2="544.6"/><line x1="597.98" y1="287.42" x2="426.02" y2="459.4"/></g></mask>
+  <path d="M532.0,630.59 A98.0,98.0 0 1 0 699.3,560.7 L512.0,373.41" pathLength="1" mask="url(#k2)" fill="none" stroke="#111111" stroke-width="76.0" stroke-linecap="butt"/>
+  <mask id="k3" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><g stroke="#000" stroke-width="108.0" stroke-linecap="butt"><line x1="307.42" y1="446.02" x2="479.4" y2="617.98"/><line x1="736.58" y1="597.98" x2="564.6" y2="426.02"/></g></mask>
+  <path d="M393.41,532.0 A98.0,98.0 0 1 0 463.3,699.3 L650.59,512.0" pathLength="1" mask="url(#k3)" fill="none" stroke="#111111" stroke-width="76.0" stroke-linecap="butt"/>
+</svg>

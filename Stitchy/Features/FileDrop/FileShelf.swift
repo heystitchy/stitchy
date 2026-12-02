@@ -410,14 +410,14 @@ final class FileShelf: NSObject, NSSharingServiceDelegate {
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
         airDropInProgress = nil
-        onTransferEvent?(ActivityEvent(symbol: "airplayaudio", tint: .blue, title: "AirDrop Sent",
+        onTransferEvent?(ActivityEvent(symbol: "stitchy.airdrop", tint: .blue, title: "AirDrop Sent",
                                        detail: items.count == 1 ? "1 item" : "\(items.count) items", tab: .shelf))
     }
 
     func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
         airDropInProgress = nil
         let cancelled = (error as NSError).code == NSUserCancelledError
-        onTransferEvent?(ActivityEvent(symbol: "airplayaudio", tint: .gray, title: cancelled ? "AirDrop Cancelled" : "AirDrop Failed",
+        onTransferEvent?(ActivityEvent(symbol: "stitchy.airdrop", tint: .gray, title: cancelled ? "AirDrop Cancelled" : "AirDrop Failed",
                                        detail: cancelled ? nil : error.localizedDescription, tab: .shelf, showsAlert: !cancelled))
     }
 }

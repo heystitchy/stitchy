@@ -20,7 +20,7 @@ struct ExtensionsTabView: View {
                 }
             }
         } else {
-            EmptyState(symbol: "puzzlepiece.extension.fill", tint: .purple, title: "No extensions",
+            EmptyState(symbol: "puzzlepiece.extension.fill", tint: .accentBlue, title: "No extensions",
                        message: "Create one in Settings › Extensions.")
         }
     }

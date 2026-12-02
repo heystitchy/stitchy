@@ -69,7 +69,7 @@ struct ActivityView: View {
                 }
             }
             if !settings.aiUsageEnabled {
-                SuggestionRow(icon: AppIcons.icon("Claude").map(CardIcon.app) ?? .symbol("sparkle", .orange), title: "AI usage",
+                SuggestionRow(icon: AppIcons.icon("Claude").map(CardIcon.app) ?? .symbol("sparkle", .accentBlue), title: "AI usage",
                               detail: "Claude Code and Codex usage from local logs.", action: "Turn On") {
                     settings.aiUsageEnabled = true
                     ai.refresh()
@@ -84,10 +84,10 @@ private struct AgentLiveCard: View {
     let session: AgentActivityMonitor.Session
 
     var body: some View {
-        Card(icon: AppIcons.icon(session.agent.appName).map(CardIcon.app) ?? .symbol("sparkle", .orange),
+        Card(icon: AppIcons.icon(session.agent.appName).map(CardIcon.app) ?? .symbol("sparkle", .accentBlue),
              app: session.project.isEmpty ? session.agent.rawValue : "\(session.agent.rawValue) · \(session.project)", time: nil) {
             HStack(spacing: 6) {
-                LoadingRing(color: .orange, animating: true).frame(width: 12, height: 12)
+                LoadingRing(color: NSColor(Color.accentBlue), animating: true).frame(width: 12, height: 12)
                 Text(session.status).font(DS.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 TimelineView(.periodic(from: .timelineAnchor, by: 1)) { context in
@@ -151,7 +151,7 @@ struct CardIconView: View {
     var body: some View {
         switch icon {
         case .symbol(let name, let tint):
-            Image(systemName: name)
+            SymbolIcon(name: name, size: size * 0.55)
                 .font(.system(size: size * 0.46, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
@@ -265,7 +265,7 @@ private struct AIUsageSection: View {
     }
 
     private var claudeCard: some View {
-        Card(icon: .symbol("sparkle", .orange), app: "Claude Code", time: ai.claude?.lastActivity) {
+        Card(icon: .symbol("sparkle", .accentBlue), app: "Claude Code", time: ai.claude?.lastActivity) {
             if let c = ai.claude {
                 Text("\(Self.tokens(c.blockTokens)) this 5-hour block").font(.system(size: 12, weight: .semibold))
                 Text("\(Self.tokens(c.todayTokens)) today · \(c.todayMessages) messages\(c.activeSessions > 0 ? " · \(c.activeSessions) active" : "")")
@@ -315,11 +315,11 @@ private struct ClaudeMark: View {
                 Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit)
             } else {
                 Image(systemName: "sparkle").foregroundStyle(.white)
-                    .frame(width: 26, height: 26).background(Color.orange.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: 26, height: 26).background(Color.accentBlue.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
         }
         .scaleEffect(active && pulse ? 1.08 : 1)
-        .shadow(color: .orange.opacity(active && pulse ? 0.6 : 0), radius: 6)
+        .shadow(color: Color.accentBlue.opacity(active && pulse ? 0.6 : 0), radius: 6)
         .onAppear { pulse = active }
         .onChange(of: active) { _, a in pulse = a }
         .animation(active ? .easeInOut(duration: 1.1).repeatForever(autoreverses: true) : .default, value: pulse)

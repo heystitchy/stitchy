@@ -25,6 +25,7 @@ final class CalendarService: NSObject {
     @ObservationIgnored private let store = EKEventStore()
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private var reminderTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var remindedIDs: Set<String> = []
     @ObservationIgnored private var observing = false
 
@@ -70,22 +71,46 @@ final class CalendarService: NSObject {
 
     @objc private func storeChanged() { refresh() }
 
-    /// Events from now until the end of tomorrow.
+    /// Reloads the coming week's events.
     func refresh() {
-        guard access == .granted else { return }
+        guard access == .granted, !SnapshotRenderer.isRendering else { return }
+        // EventKit reads can take tens of milliseconds; run them off the main thread.
+        let store = UncheckedBox(self.store)
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            let list = await Task.detached(priority: .userInitiated) { Self.fetchWeek(store.value) }.value
+            guard !Task.isCancelled, let self else { return }
+            self.events = list
+            self.scheduleReminder()
+        }
+    }
+
+    /// Events from now until the end of the coming week (today + 6 days).
+    nonisolated private static func fetchWeek(_ store: EKEventStore) -> [Event] {
         let now = Date()
-        let end = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: now)) ?? now
+        let end = Calendar.current.date(byAdding: .day, value: 7, to: Calendar.current.startOfDay(for: now)) ?? now
         let predicate = store.predicateForEvents(withStart: Calendar.current.startOfDay(for: now), end: end, calendars: nil)
-        events = store.events(matching: predicate)
+        return store.events(matching: predicate)
             .filter { $0.endDate > now }
             .sorted { $0.startDate < $1.startDate }
-            .prefix(20)
+            .prefix(200)
             .map { e in
                 Event(id: e.eventIdentifier ?? UUID().uuidString, title: e.title ?? "Untitled",
                       start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
                       color: Color(cgColor: e.calendar.cgColor), location: e.location)
             }
-        scheduleReminder()
+    }
+
+    /// Events that start on `day` (all-day events first).
+    func events(on day: Date) -> [Event] {
+        events.filter { Calendar.current.isDate($0.start, inSameDayAs: day) || ($0.start < day && $0.end > day) }
+            .sorted { ($0.isAllDay ? 0 : 1, $0.start) < ($1.isAllDay ? 0 : 1, $1.start) }
+    }
+
+    /// Snapshot renderer only: fixed events, no EventKit.
+    func loadPreview(_ events: [Event]) {
+        access = .granted
+        self.events = events
     }
 
     var today: [Event] { events.filter { Calendar.current.isDateInToday($0.start) || $0.start < Date() } }

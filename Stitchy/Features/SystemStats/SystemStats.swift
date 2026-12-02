@@ -69,9 +69,9 @@ struct SystemStatsView: View {
     private static let samples = 30   // 30 × 2 s
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .top, spacing: 8) {
             meter("CPU", cpu, .green)
-            meter("Mem", memory, .cyan)
+            meter("Memory", memory, .cyan)
             if hasGPU { meter("GPU", gpu, .purple) }
         }
         .task {
@@ -96,21 +96,23 @@ struct SystemStatsView: View {
     }
 
     private func meter(_ title: String, _ values: [Double], _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 2) {
-                Text(title).foregroundStyle(Color.secondaryText)
-                Spacer(minLength: 0)
-                Text(values.last.map { "\(Int(($0 * 100).rounded()))%" } ?? "–").foregroundStyle(.white)
-            }
-            .font(.system(size: 9, weight: .semibold).monospacedDigit())
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(Color.secondaryText)
+            Text(values.last.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
+                .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+                .contentTransition(.numericText())
             Sparkline(values: values, count: Self.samples)
                 .stroke(tint, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
                 .background(Sparkline(values: values, count: Self.samples, closed: true).fill(tint.opacity(0.15)))
-                .frame(width: 46, height: 14)
+                .frame(height: 12)
+                .padding(.top, 2)
         }
-        .frame(width: 46, alignment: .leading)   // fixed slot: changing digits never move the row
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)   // equal columns: changing digits never move the row
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) \(Int(((values.last ?? 0) * 100).rounded())) percent")
     }
 }

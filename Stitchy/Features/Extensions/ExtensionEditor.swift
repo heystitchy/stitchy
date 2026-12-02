@@ -220,7 +220,7 @@ struct ExtensionEditorView: View {
         "shippingbox.fill", "truck.box.fill", "arrow.up.right.circle.fill", "arrow.down.right.circle.fill", "target", "trophy.fill",
         "medal.fill", "crown.fill", "star.fill", "heart.fill", "sparkles", "flame.fill", "bolt.fill", "bell.fill", "flag.fill",
         "cloud.sun.fill", "sun.max.fill", "moon.stars.fill", "snowflake", "drop.fill", "leaf.fill", "pawprint.fill",
-        "globe", "server.rack", "cpu", "terminal.fill", "chevron.left.forwardslash.chevron.right", "externaldrive.fill", "icloud.fill",
+        "globe", "server.rack", "cpu", "terminal.fill", "chevron.left.forwardslash.chevron.right", "externaldrive.fill", "cloud.fill",
         "wifi", "antenna.radiowaves.left.and.right", "lock.fill", "key.fill", "shield.lefthalf.filled",
         "person.2.fill", "person.crop.circle.fill", "envelope.fill", "message.fill", "bubble.left.and.bubble.right.fill", "phone.fill",
         "paperplane.fill", "airplane", "airplane.departure", "car.fill", "tram.fill", "bicycle", "fuelpump.fill", "bolt.car.fill",
@@ -937,7 +937,7 @@ private struct AutomationCard: View {
 
     private func step<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 9.5, weight: .heavy)).tracking(0.8).foregroundStyle(.purple)
+            Text(label).font(.system(size: 9.5, weight: .heavy)).tracking(0.8).foregroundStyle(Color.accentBlue)
             content()
         }
     }

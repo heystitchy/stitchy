@@ -66,7 +66,7 @@ struct ActivityGlyph: View {
             Circle().fill(activity.tint).frame(width: 8, height: 8)
                 .overlay(Circle().fill(activity.tint.opacity(0.35)).frame(width: 14, height: 14))
         default:
-            Image(systemName: activity.symbol)
+            SymbolIcon(name: activity.symbol, size: size * 0.75)
                 .font(.system(size: size * 0.65, weight: .semibold))
                 .foregroundStyle(activity.tint)
         }
@@ -113,7 +113,7 @@ struct ActivityValue: View {
                 if compact {
                     // A pulsing dot and how long the agent has been working.
                     HStack(spacing: 5) {
-                        LoadingRing(color: .orange, animating: !settings.reduceMotion).frame(width: 11, height: 11)
+                        LoadingRing(color: NSColor(Color.accentBlue), animating: !settings.reduceMotion).frame(width: 11, height: 11)
                         TimelineView(.periodic(from: .timelineAnchor, by: 1)) { context in
                             Text(context.date.timeIntervalSince(started).clockStringFloor)
                         }
@@ -194,11 +194,18 @@ struct LoadingRing: NSViewRepresentable {
 }
 
 /// A second or third live activity in its own small island beside the main
-/// one: a mini notch in Notch style, a circle in Island style.
+/// one: a mini notch in Notch style, a circle in Island style. It buds out of
+/// the island on a liquid neck that stretches and snaps, then settles.
 struct IslandBubble: View {
     let activity: IslandActivity
     let geometry: IslandGeometry
+    /// +1 right of the island, -1 left of it.
+    var side: CGFloat = 1
     @Environment(IslandModel.self) private var model
+    @Environment(AppSettings.self) private var settings
+    @State private var attached = true
+    @State private var popped = false
+    @State private var hovering = false
 
     static let gap: CGFloat = 6
     /// A touch taller than the island and nearly as wide as tall, so it reads round, not oval.
@@ -209,21 +216,70 @@ struct IslandBubble: View {
 
     var body: some View {
         let size = Self.size(for: geometry)
+        let isIsland = geometry.style == .island
         ZStack {
-            if geometry.style == .island {
-                Circle().fill(.black)
-            } else {
-                NotchShape(shoulder: 5, bottomRadius: size.width * 0.48, topRadius: 0).fill(.black)
+            Group {
+                if isIsland { Circle().fill(.black) }
+                else { NotchShape(shoulder: 5, bottomRadius: size.width * 0.48, topRadius: 0).fill(.black) }
             }
+            // Same fine grey hairline as the island; none along the screen edge in Notch style.
+            Group {
+                if isIsland { Circle().stroke(.white.opacity(0.11), lineWidth: 1) }
+                else { NotchShape(shoulder: 5, bottomRadius: size.width * 0.48, topRadius: 0).stroke(.white.opacity(0.11), lineWidth: 1) }
+            }
+            .mask(alignment: .bottom) { Rectangle().padding(.top, isIsland ? 0 : 2) }
             ActivityGlyph(activity: activity, size: size.height * 0.5)
+                .scaleEffect(popped ? 1 : 0.4)
+                .opacity(popped ? 1 : 0)
+                .blur(radius: popped ? 0 : 2)
         }
         .frame(width: size.width, height: size.height)
+        // The liquid neck back to the island; it thins to nothing once the bubble has budded off.
+        .background(alignment: side > 0 ? .leading : .trailing) {
+            LiquidNeck(neck: attached ? 0.62 : 0)
+                .fill(.black)
+                .frame(width: Self.gap + 12, height: size.height * (isIsland ? 0.8 : 0.9))
+                .offset(x: -side * (Self.gap + 6), y: isIsland ? 0 : -size.height * 0.05)
+                .opacity(attached ? 1 : 0)
+        }
+        .scaleEffect(hovering ? 1.07 : 1, anchor: isIsland ? .center : .top)
         .contentShape(Rectangle())
+        .onHover { h in withAnimation(.spring(duration: 0.3, bounce: 0.4)) { hovering = h } }
         .onTapGesture { model.expand(.click, tab: activity.tab) }
+        .task {
+            guard !settings.reduceMotion else { attached = false; popped = true; return }
+            withAnimation(.spring(duration: 0.4, bounce: 0.35).delay(0.08)) { popped = true }
+            try? await Task.sleep(for: .milliseconds(220))
+            withAnimation(.spring(duration: 0.45, bounce: 0.3)) { attached = false }
+        }
         .help(activity.title)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(activity.title)
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A gooey bridge between two blobs: full height at both ends, pinched in the
+/// middle. `neck` is the waist as a fraction of the height (0 = snapped).
+struct LiquidNeck: Shape {
+    var neck: CGFloat
+
+    var animatableData: CGFloat {
+        get { neck }
+        set { neck = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let mid = rect.midY, half = rect.height / 2, waist = half * max(0, neck)
+        // At neck 0 the ends shrink too, so nothing is left hanging between the shapes.
+        let end = half * min(1, max(0, neck) / 0.62)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: mid - end))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: mid - end), control: CGPoint(x: rect.midX, y: mid - waist))
+        p.addLine(to: CGPoint(x: rect.maxX, y: mid + end))
+        p.addQuadCurve(to: CGPoint(x: rect.minX, y: mid + end), control: CGPoint(x: rect.midX, y: mid + waist))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -245,7 +301,7 @@ struct AlertIslandView: View {
                 if let artwork = event.artwork {
                     ArtworkView(image: artwork, size: 32, radius: 8)
                 } else {
-                    Image(systemName: event.symbol)
+                    SymbolIcon(name: event.symbol, size: 17)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(event.tint)
                         .frame(width: 32, height: 32)
@@ -292,7 +348,7 @@ struct HUDIslandView: View {
                 if let auth = event.auth {
                     TouchIDGlyph(phase: auth, size: 14)
                 } else {
-                    Image(systemName: event.symbol)
+                    SymbolIcon(name: event.symbol, size: 15)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(event.tint)
                         .contentTransition(.symbolEffect(.replace))
@@ -320,32 +376,6 @@ struct HUDIslandView: View {
         .frame(maxHeight: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(event.title)
-    }
-}
-
-/// Under the island while a coding agent works: project and current step,
-/// sliding in as the step changes. Tool and file name only.
-struct AgentStripLine: View {
-    @Environment(AgentActivityMonitor.self) private var agents
-
-    var body: some View {
-        let session = agents.live
-        HStack(spacing: 5) {
-            if let project = session?.project, !project.isEmpty {
-                Text(project).font(.system(size: 10.5, weight: .bold)).foregroundStyle(.orange)
-                Text("·").foregroundStyle(Color.tertiaryText)
-            }
-            Text(session?.status ?? "Working")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .truncationMode(.middle)
-                .id(session?.status)
-                .transition(.push(from: .bottom).combined(with: .opacity))
-        }
-        .lineLimit(1)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 14)
-        .animation(.spring(response: 0.35, dampingFraction: 0.9), value: session?.status)
     }
 }
 

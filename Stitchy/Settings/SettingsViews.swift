@@ -96,6 +96,8 @@ struct IslandSettingsView: View {
                     slider("Notch height", $settings.notchHeight, 22...48, "pt")
                 }
                 slider("Expanded width", $settings.expandedWidth, 420...560, "pt")
+                Toggle("Dynamic Glass", isOn: $settings.dynamicGlass)
+                    .help("When open, the island is solid black at the top and turns to frosted glass below.")
                 slider("Distance from top", $settings.topGap, 0...40, "pt")
                 slider("Horizontal offset", $settings.horizontalOffset, -300...300, "pt")
                 Toggle("Show on the Lock Screen", isOn: $settings.lockScreenIsland)
@@ -185,7 +187,7 @@ struct FeaturesSettingsView: View {
                 }
             }
             Section("System") {
-                feature("Bluetooth Devices", "airpods", .blue, "Shows AirPods, keyboards and other devices connecting. macOS asks for Bluetooth access.", $settings.bluetoothEnabled)
+                feature("Bluetooth Devices", "stitchy.bluetooth", .blue, "Shows AirPods, keyboards and other devices connecting. macOS asks for Bluetooth access.", $settings.bluetoothEnabled)
                 feature("Drives", "externaldrive.fill", .gray, "USB and SD drives appear with one-tap Eject.", $settings.drivesEnabled)
                 feature("Window Snapping", "rectangle.split.2x1", .orange, "⌃⌥ ←→↑↓ halves · ⌃⌥ U I J K quarters · ⌃⌥ D F G thirds · ⌃⌥ E T two-thirds · ⌃⌥↩ maximize · ⌃⌥C center · ⌃⌥⌘→ next display. Needs Accessibility.", $settings.windowSnapEnabled)
                 feature("Dock Window Previews", "dock.rectangle", .blue, "Hover an app in the Dock to see its windows; click one to switch. Needs Accessibility and Screen Recording.", $settings.dockPreviewsEnabled)
@@ -240,7 +242,7 @@ struct FeaturesSettingsView: View {
 func feature(_ title: String, _ symbol: String, _ tint: Color, _ detail: String, _ isOn: Binding<Bool>) -> some View {
     Toggle(isOn: isOn) {
         HStack(spacing: 10) {
-            Image(systemName: symbol)
+            SymbolIcon(name: symbol)
                 .foregroundStyle(.white)
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 24, height: 24)

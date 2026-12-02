@@ -60,7 +60,7 @@ final class BluetoothMonitor: NSObject {
     // MARK: Headphone battery
 
     nonisolated static func isAudio(_ d: Device) -> Bool {
-        d.symbol.contains("airpods") || d.symbol.contains("beats") || d.symbol.contains("headphones")
+        d.symbol == "earbuds" || d.symbol == "headphones"
     }
 
     /// AirPods/Beats report battery a moment after connecting; macOS exposes it
@@ -139,18 +139,18 @@ final class BluetoothMonitor: NSObject {
     /// SF Symbol from the device name and Bluetooth class of device.
     nonisolated static func symbol(name: String, major: BluetoothDeviceClassMajor, minor: BluetoothDeviceClassMinor) -> String {
         let n = name.lowercased()
-        if n.contains("airpods max") { return "airpodsmax" }
-        if n.contains("airpods pro") { return "airpodspro" }
-        if n.contains("airpods") { return "airpods" }
-        if n.contains("beats") { return "beats.headphones" }
+        if n.contains("airpods max") { return "headphones" }
+        if n.contains("airpods pro") { return "earbuds" }
+        if n.contains("airpods") { return "earbuds" }
+        if n.contains("beats") { return "headphones" }
         if n.contains("keyboard") { return "keyboard" }
         if n.contains("trackpad") { return "rectangle.and.hand.point.up.left" }
-        if n.contains("mouse") { return "magicmouse" }
-        if n.contains("watch") { return "applewatch" }
+        if n.contains("mouse") { return "computermouse" }
+        if n.contains("watch") { return "watch.analog" }
         switch major {
         case 0x04: return "headphones"                      // audio/video
         case 0x05: return minor & 0x10 != 0 ? "keyboard" : "computermouse"   // peripheral
-        case 0x02: return "iphone"
+        case 0x02: return "smartphone"
         case 0x01: return "laptopcomputer"
         default: return "dot.radiowaves.left.and.right"
         }

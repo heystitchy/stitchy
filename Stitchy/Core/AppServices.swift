@@ -154,7 +154,7 @@ final class AppServices {
             guard let self else { return }
             guard self.settings.trackChangeAlerts else { return }
             self.post(ActivityEvent(
-                symbol: "music.note", tint: .pink, title: track.title, detail: track.artist,
+                symbol: "music.note", tint: .accentBlue, title: track.title, detail: track.artist,
                 artwork: artwork, tab: .music, recordsInFeed: false
             ))
         }
@@ -165,7 +165,7 @@ final class AppServices {
         }
         extensionAutomations.onAlert = { [weak self] alert, ext in
             guard let self else { return }
-            self.post(ActivityEvent(symbol: ext.icon == ExtIconImage.rocket ? "sparkles" : ext.icon, tint: .purple, title: alert.title,
+            self.post(ActivityEvent(symbol: ext.icon == ExtIconImage.rocket ? "sparkles" : ext.icon, tint: .accentBlue, title: alert.title,
                                     detail: alert.message.isEmpty ? ext.name : alert.message,
                                     artwork: ExtIconImage.alertArtwork(ext), tab: .extensions, alertDuration: 5))
             if alert.notify {
@@ -175,7 +175,7 @@ final class AppServices {
         }
         annotator.onSaved = { [weak self] url in
             self?.shelf.add([url])
-            self?.post(ActivityEvent(symbol: "pencil.tip.crop.circle", tint: .pink, title: "Annotated copy saved", detail: url.lastPathComponent, tab: .shelf))
+            self?.post(ActivityEvent(symbol: "pencil.tip.crop.circle", tint: .accentBlue, title: "Annotated copy saved", detail: url.lastPathComponent, tab: .shelf))
         }
         cameraMirror.onError = { [weak self] message in
             self?.post(ActivityEvent(symbol: "video.slash", tint: .orange, title: "Camera Mirror", detail: message, tab: .tools, recordsInFeed: false))
@@ -199,7 +199,7 @@ final class AppServices {
         }
         agents.onFinished = { [weak self] session in
             let took = Date().timeIntervalSince(session.started).clockStringFloor
-            self?.post(ActivityEvent(symbol: "checkmark.seal.fill", tint: .orange, title: "\(session.agent.rawValue) finished",
+            self?.post(ActivityEvent(symbol: "checkmark.seal.fill", tint: .accentBlue, title: "\(session.agent.rawValue) finished",
                                      detail: session.project.isEmpty ? "took \(took)" : "\(session.project) · took \(took)",
                                      artwork: AppIcons.icon(session.agent.appName), tab: .activity))
         }

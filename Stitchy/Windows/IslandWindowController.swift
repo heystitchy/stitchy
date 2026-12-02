@@ -15,6 +15,7 @@ import SwiftUI
 @MainActor
 final class IslandWindowController: NSObject {
     private let services: AppServices
+    private let dropCatcher = DropCatcher()
     private let panel: IslandPanel
     private var model: IslandModel { services.island }
     private var settings: AppSettings { services.settings }
@@ -49,6 +50,14 @@ final class IslandWindowController: NSObject {
         host.sizingOptions = []
         panel.contentView = host
 
+        dropCatcher.onTargeted = { [weak self] on in self?.model.isDropTargeted = on }
+        dropCatcher.onDrop = { [weak self] urls in
+            guard let self, self.settings.shelfEnabled, !self.model.isScreenLocked else { return false }
+            let added = self.services.shelf.add(urls)
+            if self.model.isExpanded { self.model.select(.shelf); self.model.convertToHover() }
+            else { self.model.expand(.hover, tab: .shelf) }
+            return added > 0
+        }
         lockObserver.onChange = { [weak self] locked in self?.screenLockChanged(locked) }
         model.onExpansionChange = { [weak self] expanded, source in
             self?.expansionChanged(expanded, source: source)
@@ -87,6 +96,7 @@ final class IslandWindowController: NSObject {
                 self?.lockArt.previewOnDesktop(lyrics: lyrics)
             }
         }
+        if args.contains("--bench-expand") { Task { await ExpandBench.run(model: model, view: panel.contentView!) } }
     }
 
     /// Locked: collapse, keep the island visible (lock-screen space), and let
@@ -307,6 +317,7 @@ final class IslandWindowController: NSObject {
     private func clickedOutside() {
         // Global monitor: the click landed outside our panel.
         dragBaseline = NSPasteboard(name: .drag).changeCount
+        if settings.shelfEnabled, !model.isScreenLocked, !hiddenForFullScreen { dropCatcher.show(over: dropZone) }
         if model.isExpanded { model.collapse() }
     }
 
@@ -330,6 +341,7 @@ final class IslandWindowController: NSObject {
             model.expand(.drag, tab: .shelf)
             Haptics.tap(settings.haptics)
         }
+        dropCatcher.move(to: dropZone)
         if dropZone.contains(point) {
             collapseTask?.cancel()
             setInteractive(true)
@@ -364,6 +376,11 @@ final class IslandWindowController: NSObject {
     }
 
     private func dragEnded() {
+        if isDragging {
+            Task { [weak self] in try? await Task.sleep(for: .milliseconds(600)); self?.dropCatcher.hide() }
+        } else {
+            dropCatcher.hide()
+        }
         lastDragX = nil
         shakeTurns.removeAll()
         lastDragDirection = 0
@@ -371,8 +388,8 @@ final class IslandWindowController: NSObject {
         isDragging = false
         model.isFileDragActive = false
         dragBaseline = NSPasteboard(name: .drag).changeCount
-        // Mouse-moved events aren't delivered during a drag; resync hover.
-        let inside = hitRect.contains(NSEvent.mouseLocation)
+        let point = NSEvent.mouseLocation
+        let inside = hitRect.contains(point)
         model.setHovering(inside)
         setInteractive(inside)
         if model.isExpanded, model.source == .drag { scheduleCollapse() }
@@ -403,5 +420,51 @@ final class IslandWindowController: NSObject {
             panel.orderOut(nil)
             panel.orderFrontRegardless()
         }
+    }
+}
+
+/// Dev aid (`--bench-expand`): opens and closes the island a few times and
+/// prints the longest frame gap of each opening to stdout. Never used in a normal launch.
+@MainActor
+enum ExpandBench {
+    final class Ticker: NSObject {
+        var last: CFTimeInterval = 0
+        var worst: CFTimeInterval = 0
+        var frames = 0
+        var start: CFTimeInterval = 0
+        var gaps: [String] = []
+        @objc func tick(_ link: CADisplayLink) {
+            let now = link.timestamp
+            if last > 0 {
+                let gap = now - last
+                worst = max(worst, gap); frames += 1
+                if gap > 0.025 { gaps.append(String(format: "%.0fms@%.0f", gap * 1000, (last - start) * 1000)) }
+            }
+            last = now
+        }
+    }
+
+    static func run(model: IslandModel, view: NSView) async {
+        try? await Task.sleep(for: .seconds(3))
+        let ticker = Ticker()
+        let link = view.displayLink(target: ticker, selector: #selector(Ticker.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        for tab in [IslandTab.home, .music, .home, .calendar, .home, .notes, .home, .notes, .notes] {
+            model.select(tab, animated: false)
+            model.setHovering(true)   // a real pointer rests on the island before it opens
+            try? await Task.sleep(for: .milliseconds(300))
+            ticker.last = 0; ticker.worst = 0; ticker.frames = 0; ticker.gaps = []; ticker.start = CACurrentMediaTime()
+            model.expand(.menu)
+            try? await Task.sleep(for: .milliseconds(900))
+            print(String(format: "bench open %@: worst %.1f ms, %d frames, gaps %@", tab.rawValue, ticker.worst * 1000, ticker.frames, ticker.gaps.joined(separator: " ")))
+            ticker.last = 0; ticker.worst = 0; ticker.frames = 0; ticker.gaps = []; ticker.start = CACurrentMediaTime()
+            model.collapse()
+            model.setHovering(false)
+            try? await Task.sleep(for: .milliseconds(700))
+            print(String(format: "bench close: worst %.1f ms, gaps %@", ticker.worst * 1000, ticker.gaps.joined(separator: " ")))
+        }
+        link.invalidate()
+        print("bench done")
+        fflush(stdout)
     }
 }

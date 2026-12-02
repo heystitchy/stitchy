@@ -66,6 +66,25 @@ enum SnapshotRenderer {
                                      .init(time: 60, text: "Somewhere past the coastline")])
         services.weather.loadPreview(Data(Self.weatherFixture.utf8), place: .init(name: "Lisbon", latitude: 38.7, longitude: -9.1))
         services.settings.weatherEnabled = true
+        do {
+            let cal = Calendar.current, day = cal.startOfDay(for: Date())
+            func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(byAdding: .minute, value: (d * 24 + h) * 60 + m, to: day)! }
+            services.settings.calendarEnabled = true
+            services.calendar.loadPreview([
+                .init(id: "1", title: "Design review", start: Date().addingTimeInterval(1500), end: Date().addingTimeInterval(4500), isAllDay: false, color: .blue, location: "Studio"),
+                .init(id: "2", title: "1:1 with Sam", start: at(0, 23), end: at(0, 23, 30), isAllDay: false, color: .green, location: nil),
+                .init(id: "3", title: "Launch prep", start: at(1, 10), end: at(1, 11), isAllDay: false, color: .orange, location: nil),
+                .init(id: "4", title: "Holiday", start: at(3, 0), end: at(4, 0), isAllDay: true, color: .purple, location: nil),
+                .init(id: "5", title: "Dentist", start: at(4, 15), end: at(4, 16), isAllDay: false, color: .red, location: nil),
+            ])
+            services.settings.appleNotesEnabled = true
+            let folder = AppleNotesService.Folder(id: "f", name: "Notes", account: "iCloud")
+            services.appleNotes.loadPreview(folders: [folder], notes: [
+                .init(id: "n1", name: "Trip to Lisbon", folderID: "f", folder: "Notes", account: "iCloud", modified: Date().addingTimeInterval(-600), locked: false),
+                .init(id: "n2", name: "Groceries", folderID: "f", folder: "Notes", account: "iCloud", modified: Date().addingTimeInterval(-86_400 * 2), locked: false),
+                .init(id: "n3", name: "Ideas for Stitchy", folderID: "f", folder: "Notes", account: "iCloud", modified: Date().addingTimeInterval(-86_400 * 20), locked: false),
+            ], detail: .init(id: "n1", text: "Trip to Lisbon\n- [x] Book flights\n- [ ] Pastéis de nata at Belém\n- [ ] Tram 28", modified: Date(), locked: false, readOnlyReason: nil, titleIsHeading: true))
+        }
         render("01-compact")
         model.setHovering(true); render("02-hover"); model.setHovering(false)
         model.present(ActivityEvent(symbol: "bolt.fill", tint: .green, title: "Charging", detail: "96W power adapter", trailing: "82%"))

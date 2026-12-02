@@ -62,41 +62,46 @@ private struct CalculatorView: View {
         .onAppear { history = settings.data([Entry].self, key: Self.historyKey) ?? [] }
     }
 
+    // Apple Calculator colours: grey function keys, dark digits, orange operators.
+    private static let orange = Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255)
+    private static let functionGrey = Color(white: 0.36)
+    private static let digitGrey = Color(white: 0.2)
+
     private var display: some View {
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .bottom, spacing: 8) {
             Button { withAnimation(.snappy) { scientific.toggle() } } label: {
-                Text("f(x)").font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(scientific ? .black : .white)
-                    .padding(.horizontal, 7).frame(height: 18)
-                    .background(Capsule().fill(scientific ? Color.orange : .white.opacity(0.1)))
+                Text("f(x)").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(scientific ? Self.orange : .white)
+                    .padding(.horizontal, 8).frame(height: 18)
+                    .background(Capsule().fill(scientific ? .white : Self.functionGrey))
             }
             .buttonStyle(PressableStyle())
             .help(scientific ? "Basic keypad" : "Scientific keypad")
-        VStack(alignment: .trailing, spacing: 0) {
-            TextField("2 × (3 + 4)", text: $expression)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
-                .multilineTextAlignment(.trailing)
-                .onSubmit(evaluate)
-            Text(preview ?? " ")
-                .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(justEvaluated ? .white : Color.secondaryText)
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .contentTransition(.numericText())
-                .textSelection(.enabled)
+            VStack(alignment: .trailing, spacing: 0) {
+                TextField("0", text: $expression)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12, weight: .regular).monospacedDigit())
+                    .foregroundStyle(Color.secondaryText)
+                    .multilineTextAlignment(.trailing)
+                    .onSubmit(evaluate)
+                Text(preview ?? (expression.isEmpty ? "0" : " "))
+                    .font(.system(size: 28, weight: .light).monospacedDigit())
+                    .foregroundStyle(justEvaluated || expression.isEmpty ? .white : .white.opacity(0.6))
+                    .lineLimit(1).minimumScaleFactor(0.4)
+                    .contentTransition(.numericText())
+                    .textSelection(.enabled)
+            }
         }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 4)
         .animation(.snappy, value: preview)
     }
 
     private var keypad: some View {
-        let basic: [[String]] = [["C", "(", ")", "÷"], ["7", "8", "9", "×"], ["4", "5", "6", "−"], ["1", "2", "3", "+"], ["0", ".", "⌫", "="]]
+        let basic: [[String]] = [[expression.isEmpty ? "AC" : "C", "(", ")", "÷"], ["7", "8", "9", "×"], ["4", "5", "6", "−"], ["1", "2", "3", "+"], ["0", ".", "⌫", "="]]
         let sci: [[String]] = [["sin", "cos", "tan", "^"], ["asin", "acos", "atan", "!"], ["√", "ln", "log", "%"], ["π", "e", "abs", degrees ? "DEG" : "RAD"], ["(", ")", "⌫", "="]]
-        return VStack(spacing: 3) {
+        return VStack(spacing: 4) {
             ForEach(Array((scientific ? sci : basic).enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     ForEach(row, id: \.self) { key in keyButton(key) }
                 }
             }
@@ -104,23 +109,27 @@ private struct CalculatorView: View {
     }
 
     private func keyButton(_ key: String) -> some View {
-        let isOp = ["÷", "×", "−", "+", "="].contains(key)
+        let isOperator = ["÷", "×", "−", "+", "=", "^"].contains(key)
+        let isDigit = key.count == 1 && (key.first!.isNumber || key == ".")
+        // Like Calculator, the last operator typed stays highlighted (inverted) until the next key.
+        let selected = isOperator && key != "=" && expression.last.map(String.init) == key
+        let fill: Color = isOperator ? (selected ? .white : Self.orange) : isDigit ? Self.digitGrey : Self.functionGrey
         return Button { press(key) } label: {
             Text(key)
-                .font(.system(size: key.count > 2 ? 10 : 12, weight: .semibold, design: .rounded))
-                .frame(maxWidth: .infinity).frame(height: 20)
-                .foregroundStyle(key == "=" ? .black : .white)
-                .background(Capsule().fill(key == "=" ? Color.orange : .white.opacity(isOp ? 0.16 : 0.08)))
+                .font(.system(size: key.count > 2 ? 10.5 : (isOperator ? 15 : 13), weight: isOperator ? .medium : .regular))
+                .frame(maxWidth: .infinity).frame(height: 21)
+                .foregroundStyle(selected ? Self.orange : .white)
+                .background(Capsule().fill(fill))
                 .contentShape(Capsule())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(key)
+        .accessibilityLabel(key == "⌫" ? "Delete" : key)
     }
 
     private func press(_ key: String) {
         justEvaluated = false
         switch key {
-        case "C": expression = ""
+        case "C", "AC": expression = ""
         case "⌫": if !expression.isEmpty { expression.removeLast() }
         case "=": evaluate()
         case "RAD", "DEG": degrees.toggle()

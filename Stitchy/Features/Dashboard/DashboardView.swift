@@ -35,13 +35,14 @@ struct DashboardView: View {
                     .buttonStyle(.plainHit)
                     .padding(.top, DS.Space.s)
                 }
-                Spacer(minLength: DS.Space.s)
+                // Anchored to the top, like a widget: no dead gap when only a few things are live.
                 VStack(alignment: .leading, spacing: 6) {
                     SectionLabel("Now")
                     CommunicationStrip()
                     liveList
                     DevicesList()
                 }
+                .padding(.top, DS.Space.l)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -55,7 +56,7 @@ struct DashboardView: View {
             .frame(width: 150, alignment: .leading)
             .well(padding: 11)
         }
-        .onAppear { network.refreshSignal() }
+        .task { await Task.afterIslandOpens(); network.refreshSignal() }
     }
 
     /// Every live activity; each row opens its page.
@@ -163,7 +164,7 @@ struct ControlToggles: View {
                 // Remaining time; ticks once a minute only while Keep Awake is on.
                 TimelineView(.periodic(from: .timelineAnchor, by: 60)) { context in
                     Text(SystemControls.awakeText(until: controls.keepAwakeUntil, now: context.date))
-                        .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.yellow.opacity(0.9))
+                        .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(Color.accentBlue.opacity(0.9))
                 }
                 .transition(.opacity)
             }
@@ -172,7 +173,7 @@ struct ControlToggles: View {
                     .fixedSize(horizontal: false, vertical: true).transition(.opacity)
             }
         }
-        .onAppear { controls.refreshMic(); focus.refresh() }
+        .task { await Task.afterIslandOpens(); controls.refreshMic(); focus.refresh() }
     }
 
     private var toggles: some View {
@@ -215,7 +216,7 @@ struct ControlToggles: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(controls.isKeepingAwake ? .black : .white)
                 .frame(width: 30, height: 30)
-                .modifier(CircleBackground(filled: controls.isKeepingAwake, tint: .yellow, hovering: false))
+                .modifier(CircleBackground(filled: controls.isKeepingAwake, tint: .accentBlue, hovering: false))
                 .contentShape(Circle())
         }
         .menuStyle(.button)
@@ -275,7 +276,7 @@ struct AppVolumePanel: View {
         }
         .padding(14)
         .frame(width: 300)
-        .onAppear { mixer.refresh(); mixer.refreshOutputs() }
+        .task { await Task.afterIslandOpens(); mixer.refresh(); mixer.refreshOutputs() }
     }
 }
 

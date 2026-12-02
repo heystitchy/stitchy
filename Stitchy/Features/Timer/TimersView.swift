@@ -35,8 +35,8 @@ struct ActionCapsule: View {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 78, height: 28)
-                .foregroundStyle(prominent ? .black : tint)
-                .background(Capsule().fill(prominent ? tint : tint.opacity(0.12)))
+                .foregroundStyle(tint)
+                .background(Capsule().fill(tint.opacity(prominent ? 0.26 : 0.14)))
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(Capsule())
         }
@@ -70,10 +70,10 @@ struct ClockButton: View {
     }
 }
 
-/// Rounded, monospaced digits (Stitchy's numeral style).
+/// Light, monospaced digits, like Clock.
 private func clockDigits(_ text: String, size: CGFloat) -> some View {
     Text(text)
-        .font(DS.numerals(size, weight: .medium))
+        .font(.system(size: size, weight: .light).monospacedDigit())
         .contentTransition(.numericText(countsDown: true))
 }
 
@@ -98,8 +98,8 @@ private struct CountdownsView: View {
                             Text(m < 60 ? "\(m)m" : "1h")
                                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                                 .frame(maxWidth: .infinity).frame(height: 20)
-                                .foregroundStyle(minutes == m ? .black : .white.opacity(0.85))
-                                .background(Capsule().fill(minutes == m ? Color.orange : .white.opacity(0.08)))
+                                .foregroundStyle(minutes == m ? Color.clockOrange : .white.opacity(0.85))
+                                .background(Capsule().fill(minutes == m ? Color.clockOrange.opacity(0.24) : .white.opacity(0.08)))
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(PressableStyle())
@@ -111,8 +111,8 @@ private struct CountdownsView: View {
                     Label("Start", systemImage: "play.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity).frame(height: 28)
-                        .foregroundStyle(.black)
-                        .background(Capsule().fill(Color.orange))
+                        .foregroundStyle(.green)
+                        .background(Capsule().fill(Color.green.opacity(0.24)))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(PressableStyle())
@@ -150,13 +150,13 @@ private struct CountdownRow: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
                     clockDigits(timer.phase == .finished ? "0:00" : timer.remaining(at: context.date).clockString, size: 22)
-                        .foregroundStyle(timer.phase == .finished ? .orange : .white.opacity(timer.isPaused ? 0.5 : 1))
+                        .foregroundStyle(timer.phase == .finished ? Color.clockOrange : .white.opacity(timer.isPaused ? 0.5 : 1))
                     Text(timer.phase == .finished ? "\(timer.label) · Done" : timer.label)
                         .font(DS.caption).foregroundStyle(Color.secondaryText)
                 }
                 Spacer(minLength: 4)
                 ZStack {
-                    ProgressRing(fraction: timer.phase == .idle ? 1 : timer.fraction(at: context.date), color: .orange, lineWidth: 2.5)
+                    ProgressRing(fraction: timer.phase == .idle ? 1 : timer.fraction(at: context.date), color: Color.clockOrange, lineWidth: 2.5)
                     Group {
                         switch timer.phase {
                         case .running: Button { timer.pause() } label: { Image(systemName: "pause.fill") }
@@ -166,7 +166,7 @@ private struct CountdownRow: View {
                     }
                     .buttonStyle(.plainHit)
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.clockOrange)
                 }
                 .frame(width: 34, height: 34)
                 Button { withAnimation(.snappy) { store.remove(timer) } } label: {
@@ -193,12 +193,14 @@ private struct StopwatchView: View {
                 }
                 HStack(spacing: DS.Space.s) {
                     if sw.isRunning {
-                        ActionCapsule(title: "Lap", tint: .white) { sw.lap() }
-                        ActionCapsule(title: "Stop", tint: .red, prominent: true) { sw.pause() }
+                        ClockButton(title: "Lap", tint: .white, size: 50) { sw.lap() }
+                        Spacer(minLength: 0)
+                        ClockButton(title: "Stop", tint: .red, size: 50) { sw.pause() }
                     } else {
-                        ActionCapsule(title: "Reset", tint: .white) { withAnimation(.snappy) { sw.reset() } }
+                        ClockButton(title: "Reset", tint: .white, size: 50) { withAnimation(.snappy) { sw.reset() } }
                             .disabled(!sw.isActive)
-                        ActionCapsule(title: "Start", tint: .green, prominent: true) { sw.start() }
+                        Spacer(minLength: 0)
+                        ClockButton(title: "Start", tint: .green, size: 50) { sw.start() }
                     }
                 }
             }
@@ -258,7 +260,7 @@ private struct FocusView: View {
                 HStack(spacing: DS.Space.s) {
                     ActionCapsule(title: "Skip", tint: .white) { p.skip() }
                     switch timer.phase {
-                    case .running: ActionCapsule(title: "Pause", tint: .orange, prominent: true) { timer.pause() }
+                    case .running: ActionCapsule(title: "Pause", tint: Color.clockOrange, prominent: true) { timer.pause() }
                     case .paused: ActionCapsule(title: "Resume", tint: .green, prominent: true) { timer.resume() }
                     case .idle, .finished: ActionCapsule(title: "Start", tint: .green, prominent: true) { p.start() }
                     }

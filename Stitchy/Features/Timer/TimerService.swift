@@ -130,7 +130,7 @@ final class TimerService {
         endActivity()
         islandLog.info("timer finished")
         onEvent?(ActivityEvent(
-            symbol: "timer", tint: .orange, title: completionTitle,
+            symbol: "timer", tint: .clockOrange, title: completionTitle,
             detail: "\(label) · \(Self.describe(total))", trailing: "0:00",
             tab: .timer, alertDuration: 8
         ))

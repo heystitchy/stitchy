@@ -50,31 +50,39 @@ private struct FilesView: View {
 
     private var dropZone: some View {
         let targeted = model.isDropTargeted
-        return VStack(spacing: 6) {
-            Image(systemName: targeted ? "tray.and.arrow.down.fill" : "tray.and.arrow.down")
-                .font(.system(size: 24, weight: .medium))
-                .symbolEffect(.bounce, value: targeted)
-            Text(targeted ? "Release to Add" : "Drop Files Here")
-                .font(DS.title)
-            Text(shelf.items.isEmpty ? "Files stay where they are. The shelf only keeps a reference." : "\(shelf.items.count) on Shelf")
-                .font(DS.caption)
-                .foregroundStyle(Color.secondaryText)
+        return VStack(spacing: 10) {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(targeted ? .white : .white.opacity(0.8))
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(targeted ? Color.accentBlue : .white.opacity(0.08)))
+                .scaleEffect(targeted ? 1.08 : 1)
+            VStack(spacing: 2) {
+                Text(targeted ? "Release to Add" : "Drop Files Here")
+                    .font(.system(size: 14, weight: .semibold))
+                if !shelf.items.isEmpty {
+                    Text(shelf.items.count == 1 ? "1 file on the shelf" : "\(shelf.items.count) files on the shelf")
+                        .font(DS.caption)
+                        .foregroundStyle(Color.secondaryText)
+                }
+            }
         }
-        .foregroundStyle(targeted ? .white : .white.opacity(0.75))
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             RoundedRectangle(cornerRadius: DS.wellRadius, style: .continuous)
-                .fill(.white.opacity(targeted ? 0.1 : 0.04))
-                .strokeBorder(.white.opacity(targeted ? 0.5 : 0.16), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                .fill(targeted ? Color.accentBlue.opacity(0.14) : .white.opacity(0.04))
+                .strokeBorder(targeted ? Color.accentBlue.opacity(0.9) : .white.opacity(0.12),
+                              style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: targeted ? [] : [5, 4]))
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: targeted)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: targeted)
     }
 
     private var footer: some View {
         HStack(spacing: 6) {
             SectionLabel(shelf.items.count == 1 ? "1 item" : "\(shelf.items.count) items")
             if shelf.airDropInProgress != nil {
-                Label("Sending…", systemImage: "airplayaudio").font(DS.caption).foregroundStyle(.blue)
+                HStack(spacing: 4) { SymbolIcon(name: "stitchy.airdrop", size: 12); Text("Sending…") }.font(DS.caption).foregroundStyle(.blue)
             }
             Spacer(minLength: 4)
             Chip(title: "Zip", symbol: "doc.zipper") { Task { await shelf.compress() } }
@@ -83,7 +91,7 @@ private struct FilesView: View {
                 .help("Combines the shelf's PDFs and images, in order, into a new PDF.")
             Chip(title: "Folder", symbol: "folder.badge.plus") { shelf.gatherIntoFolder() }
                 .help("Copies the shelf's files into a new folder. Originals stay where they are.")
-            Chip(title: "", symbol: "airplayaudio") { shelf.airDrop() }.help("Send with AirDrop").accessibilityLabel("Send with AirDrop")
+            Chip(title: "", symbol: "stitchy.airdrop") { shelf.airDrop() }.help("Send with AirDrop").accessibilityLabel("Send with AirDrop")
             Chip(title: "", symbol: "magnifyingglass") { shelf.reveal() }.help("Show in Finder").accessibilityLabel("Show in Finder")
             Chip(title: "", symbol: "xmark") { withAnimation(.snappy) { shelf.clear() } }
                 .accessibilityLabel("Clear shelf")
@@ -128,7 +136,7 @@ private struct FileTile: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(hovering ? 0.1 : 0)))
         .overlay(alignment: .topLeading) {
             if shelf.isPinned(item) {
-                Image(systemName: "pin.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.orange)
+                Image(systemName: "pin.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.accentBlue)
                     .padding(4).background(Circle().fill(.black.opacity(0.6))).padding(2)
                     .accessibilityLabel("Pinned")
             }
@@ -266,7 +274,7 @@ private struct ClipRow: View {
             } else if hovering || entry.pinned {
                 Button { withAnimation(.snappy) { clipboard.togglePin(entry) } } label: {
                     Image(systemName: entry.pinned ? "pin.fill" : "pin").font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(entry.pinned ? Color.orange : Color.secondaryText)
+                        .foregroundStyle(entry.pinned ? Color.accentBlue : Color.secondaryText)
                 }
                 .buttonStyle(PressableStyle()).help(entry.pinned ? "Unpin" : "Pin (kept when clearing)")
                 if hovering {
@@ -292,7 +300,7 @@ private struct ClipRow: View {
     @ViewBuilder private var smartAction: some View {
         switch entry.smart {
         case .link(let url):
-            Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "safari").font(.system(size: 10, weight: .semibold)) }
+            Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "globe").font(.system(size: 10, weight: .semibold)) }
                 .buttonStyle(PressableStyle()).foregroundStyle(.blue).help("Open link")
         case .email(let address):
             Button { if let u = URL(string: "mailto:\(address)") { NSWorkspace.shared.open(u) } } label: {

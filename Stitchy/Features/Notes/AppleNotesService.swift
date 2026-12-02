@@ -60,6 +60,16 @@ final class AppleNotesService {
         switch status { case .ready, .loading: true; default: false }
     }
 
+    /// Snapshot renderer only: fixed notes, no Apple Events.
+    func loadPreview(folders: [Folder], notes: [Note], detail: Detail?) {
+        self.folders = folders
+        self.notes = notes
+        self.detail = detail
+        selectedID = detail?.id
+        status = .ready(Date())
+        lastRefresh = Date()
+    }
+
     func startCompose() {
         isComposing = true
         selectedID = nil

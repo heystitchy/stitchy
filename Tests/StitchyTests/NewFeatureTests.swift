@@ -49,7 +49,7 @@ struct ShelfActionTests {
 
 struct DeviceTests {
     @Test func bluetoothSymbols() {
-        #expect(BluetoothMonitor.symbol(name: "Myrixx's AirPods Pro", major: 0x04, minor: 0) == "airpodspro")
+        #expect(BluetoothMonitor.symbol(name: "Myrixx's AirPods Pro", major: 0x04, minor: 0) == "earbuds")
         #expect(BluetoothMonitor.symbol(name: "Magic Keyboard", major: 0x05, minor: 0x10) == "keyboard")
         #expect(BluetoothMonitor.symbol(name: "Speaker", major: 0x04, minor: 0) == "headphones")
         #expect(BluetoothMonitor.symbol(name: "Thing", major: 0x1F, minor: 0) == "dot.radiowaves.left.and.right")
@@ -664,10 +664,10 @@ private extension NSColor {
         #expect(NowPlayingService.spotifyHighResURL(URL(string: "https://example.com/ab67616d0000b273x")!) == nil)
     }
 
-    @Test func placementFillsSquareButShowsVeryWideWhole() {
+    @Test func placementShowsCoversWholeButFillsNearScreenShapes() {
         let screen = CGSize(width: 1440, height: 900)
-        let square = ArtPlacement.place(CGSize(width: 2000, height: 2000), in: screen)
-        #expect(square.fills && square.size == CGSize(width: 1440, height: 1440))
+        let square = ArtPlacement.place(CGSize(width: 2000, height: 2000), in: screen)   // filling would cut 37% off
+        #expect(!square.fills && square.size == CGSize(width: 900, height: 900))
         let wide = ArtPlacement.place(CGSize(width: 3000, height: 1000), in: screen)   // 3:1 would lose ~47%
         #expect(!wide.fills && wide.size == CGSize(width: 1440, height: 480))
         let tall = ArtPlacement.place(CGSize(width: 1000, height: 1500), in: screen)

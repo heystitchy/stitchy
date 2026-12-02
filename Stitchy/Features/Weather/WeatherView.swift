@@ -19,7 +19,7 @@ struct WeatherView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingRing(color: .secondaryLabelColor, animating: true).frame(width: 16, height: 16).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

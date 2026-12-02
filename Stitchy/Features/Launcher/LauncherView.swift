@@ -89,9 +89,9 @@ private struct ResultRow: View {
         case .item(let i) where i.kind != .shortcut:
             Image(nsImage: NSWorkspace.shared.icon(forFile: i.target)).resizable()
         case .item:
-            CardIconView(icon: .symbol("square.2.layers.3d.fill", .pink), size: 22)
+            CardIconView(icon: .symbol("square.2.layers.3d.fill", .accentBlue), size: 22)
         case .action(let a):
-            CardIconView(icon: .symbol(a.symbol, a.id == "calc" ? .orange : .indigo), size: 22)
+            CardIconView(icon: .symbol(a.symbol, a.id == "calc" ? .accentBlue : .indigo), size: 22)
         case .app(let u):
             Image(nsImage: NSWorkspace.shared.icon(forFile: u.path)).resizable()
         }

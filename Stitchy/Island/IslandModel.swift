@@ -72,8 +72,13 @@ struct IslandGeometry: Equatable {
     var style: IslandStyle = .notch
     /// Extra content height (enlarged lyrics).
     var extraHeight: CGFloat = 0
+    /// The tab row at the bottom of the open island (hidden on the lock screen).
+    var showsTabBar = true
 
     static let headerHeight: CGFloat = 28
+    /// The tab row inside the open island, under the page.
+    static let tabBarHeight: CGFloat = 30
+    static let tabBarGap: CGFloat = 10
     static let headerSpacing: CGFloat = 10
     /// Concave shoulder radius where the island meets the top edge.
     static let shoulder: CGFloat = 8
@@ -95,7 +100,8 @@ struct IslandGeometry: Equatable {
     var expandedTopPadding: CGFloat { max(6, (notchHeight - Self.headerHeight) / 2) }
 
     func expandedHeight(for tab: IslandTab) -> CGFloat {
-        expandedTopPadding + Self.headerHeight + Self.headerSpacing + tab.contentHeight + (tab == .music ? extraHeight : 0) + Self.bottomPadding
+        expandedTopPadding + Self.headerHeight + Self.headerSpacing + tab.contentHeight + (tab == .music ? extraHeight : 0)
+            + (showsTabBar ? Self.tabBarGap + Self.tabBarHeight : 0) + Self.bottomPadding
     }
 
     func expanded(for tab: IslandTab) -> CGSize {
@@ -192,7 +198,7 @@ final class IslandModel {
         let h = settings.notchHeight > 0 ? settings.notchHeight : auto
         let w = settings.style == .island ? min(settings.notchWidth, 150) : settings.notchWidth
         return IslandGeometry(notchWidth: w, notchHeight: h, expandedWidth: settings.expandedWidth, style: settings.style,
-                              extraHeight: lyricsExpanded || queueExpanded ? 150 : 0)
+                              extraHeight: lyricsExpanded || queueExpanded ? 150 : 0, showsTabBar: !isScreenLocked)
     }
 
     func mode(hasLiveActivity: Bool, lyricStrip: Bool = false) -> IslandGeometry.Mode {

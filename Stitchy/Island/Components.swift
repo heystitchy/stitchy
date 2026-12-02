@@ -296,6 +296,10 @@ extension Date {
 }
 
 extension Color {
+    /// Stitchy's one accent colour (brand electric blue #176BFF), used for anything decorative.
+    static let accentBlue = Color(red: 0x17 / 255, green: 0x6B / 255, blue: 1)
+    /// Apple Clock's orange, for timers and the stopwatch.
+    static let clockOrange = Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255)
     static let secondaryText = Color.white.opacity(0.55)
     static let tertiaryText = Color.white.opacity(0.35)
 }
@@ -422,7 +426,7 @@ struct Chip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)) }
+                if let symbol { SymbolIcon(name: symbol, size: 12).font(.system(size: 10, weight: .bold)) }
                 if !title.isEmpty { Text(title).font(.system(size: 11, weight: .semibold)) }
             }
             .padding(.horizontal, title.isEmpty ? 7 : 10).frame(minWidth: 24).frame(height: 24)
@@ -452,4 +456,53 @@ struct LyricLineStyle: ViewModifier {
             .blur(radius: isCurrent || settings.reduceMotion ? 0 : min(CGFloat(distance) * 0.5, 2))
             .shadow(color: .white.opacity(isCurrent ? 0.35 : 0), radius: isCurrent ? 10 : 0)
     }
+}
+
+/// The Bluetooth rune, drawn (SF Symbols has no Bluetooth symbol).
+struct BluetoothGlyph: Shape {
+    func path(in r: CGRect) -> Path {
+        let h = min(r.height, r.width * 1.6), w = h * 0.5
+        let x0 = r.midX - w / 2, y0 = r.midY - h / 2
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x0 + x * w, y: y0 + y * h) }
+        var path = Path()
+        path.move(to: p(0, 0.28))
+        path.addLine(to: p(1, 0.72))
+        path.addLine(to: p(0.5, 0.96))
+        path.addLine(to: p(0.5, 0.04))
+        path.addLine(to: p(1, 0.28))
+        path.addLine(to: p(0, 0.72))
+        return path
+    }
+}
+
+/// An SF Symbol, or a glyph SF Symbols doesn't have: "stitchy.bluetooth" (drawn) or
+/// "stitchy.airdrop" (macOS's own AirDrop glyph, read from the system at runtime).
+struct SymbolIcon: View {
+    let name: String
+    /// Point size for the non-SF glyphs; SF Symbols follow the font instead.
+    var size: CGFloat = 13
+
+    var body: some View {
+        switch name {
+        case "stitchy.bluetooth":
+            BluetoothGlyph().stroke(style: StrokeStyle(lineWidth: max(1.2, size * 0.13), lineCap: .round, lineJoin: .round))
+                .frame(width: size * 0.7, height: size)
+        case "stitchy.airdrop":
+            if let glyph = Self.airDrop {
+                Image(nsImage: glyph).renderingMode(.template).resizable().interpolation(.high)
+                    .scaledToFit().frame(width: size, height: size)
+            } else {
+                Image(systemName: "dot.radiowaves.up.forward")
+            }
+        default:
+            Image(systemName: name)
+        }
+    }
+
+    /// Finder's sidebar AirDrop icon, as a template so it takes the foreground colour.
+    @MainActor private static let airDrop: NSImage? = {
+        let image = NSImage(contentsOfFile: "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/SidebarAirDrop.icns")
+        image?.isTemplate = true
+        return image
+    }()
 }

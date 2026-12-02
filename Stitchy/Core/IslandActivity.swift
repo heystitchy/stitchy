@@ -61,7 +61,7 @@ extension AppServices {
             for timer in timers.activeCountdowns {
                 list.append(.init(id: "timer-\(timer.id)", kind: .countdown(timer),
                                   priority: timer.phase == .finished ? IslandActivity.Priority.timerFinished : IslandActivity.Priority.countdown,
-                                  symbol: "timer", tint: .orange, title: timer.label, tab: .timer))
+                                  symbol: "timer", tint: .clockOrange, title: timer.label, tab: .timer))
             }
             let pomodoro = timers.pomodoro
             if pomodoro.timer.isActive {
@@ -72,13 +72,13 @@ extension AppServices {
             }
             if timers.stopwatch.isActive {
                 list.append(.init(id: "stopwatch", kind: .stopwatch(timers.stopwatch), priority: IslandActivity.Priority.stopwatch,
-                                  symbol: "stopwatch", tint: .yellow, title: "Stopwatch", tab: .timer))
+                                  symbol: "stopwatch", tint: .clockOrange, title: "Stopwatch", tab: .timer))
             }
         }
         if settings.showTransferActivity {
             if let count = shelf.airDropInProgress {
                 list.append(.init(id: "airdrop", kind: .airDrop(count), priority: IslandActivity.Priority.transfer + 1,
-                                  symbol: "airplayaudio", tint: .blue, title: "AirDrop", tab: .shelf))
+                                  symbol: "stitchy.airdrop", tint: .blue, title: "AirDrop", tab: .shelf))
             }
             if settings.downloadsEnabled {
                 for d in downloads.active.prefix(3) {
@@ -93,7 +93,7 @@ extension AppServices {
         }
         if settings.agentActivityEnabled, let session = agents.live {
             list.append(.init(id: "agent", kind: .agent(status: session.status, agent: session.agent, started: session.started), priority: 50,
-                              symbol: session.agent == .claude ? "sparkle" : "chevron.left.forwardslash.chevron.right", tint: .orange,
+                              symbol: session.agent == .claude ? "sparkle" : "chevron.left.forwardslash.chevron.right", tint: .accentBlue,
                               title: session.project.isEmpty ? session.agent.rawValue : "\(session.agent.rawValue) · \(session.project)",
                               tab: .activity))
         }
@@ -102,7 +102,7 @@ extension AppServices {
         }
         if controls.isKeepingAwake {
             list.append(.init(id: "awake", kind: .keepAwake, priority: 30, symbol: "cup.and.saucer.fill",
-                              tint: .yellow, title: "Keeping Awake", tab: .home))
+                              tint: .accentBlue, title: "Keeping Awake", tab: .home))
         }
         if controls.micMuted {
             list.append(.init(id: "micmuted", kind: .micMuted, priority: IslandActivity.Priority.privacy - 1, symbol: "mic.slash.fill",
@@ -132,8 +132,6 @@ extension AppServices {
             case .liveLyrics: size.width = geometry.compact.width + 96
             default: break
             }
-        case .agent?:
-            if mode == .liveLyrics { size.width = geometry.compact.width + 120 }   // room for "project · step"
         default: break
         }
         return size
@@ -142,9 +140,8 @@ extension AppServices {
     /// The island's current mode; shared by the view and hit-testing.
     var islandMode: IslandGeometry.Mode {
         let live = compactActivities
-        // The strip under the island: the current lyric for music, the current step for a coding agent.
+        // The strip under the island: the current lyric for music.
         let lyricStrip: Bool = {
-            if case .agent = live.first?.kind { return true }
             guard settings.lyricsEnabled, settings.compactLyrics, case .music = live.first?.kind,
                   case .synced = lyrics.state else { return false }
             return true

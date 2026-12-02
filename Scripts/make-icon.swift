@@ -2,7 +2,7 @@
 // Renders Stitchy's app icon into Stitchy/Resources/AppIcon.icns.
 // Run: swift Scripts/make-icon.swift [preview.png]
 //
-// The folded-ribbon logo. Geometry and colours come from docs/logo/geometry.json,
+// The knot logo on a light macOS tile. Geometry comes from docs/logo/geometry.json,
 // written by Scripts/make-logo-svg.py (which also writes the SVG and animated
 // versions), so the icon and the SVGs always match.
 import AppKit
@@ -11,109 +11,58 @@ let size: CGFloat = 1024
 let args = CommandLine.arguments
 let root = URL(fileURLWithPath: args[0]).deletingLastPathComponent().deletingLastPathComponent()
 
-// geometry.json: shapes {name: {path: [[op, x, y, …]], gradient: {from, to, stops: [[offset, hex]]}}},
-// order, gap (triangle) and creases ({a, b, into}).
 let json = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("docs/logo/geometry.json"))) as! [String: Any]
-let shapes = json["shapes"] as! [String: [String: Any]]
-let order = json["order"] as! [String]
-let gapPoints = (json["gap"] as! [[Double]]).map { CGPoint(x: $0[0], y: $0[1]) }
-let creases = json["creases"] as! [[String: [Double]]]
+let strands = json["strands"] as! [[String: Any]]
+let radius = CGFloat((json["radius"] as! NSNumber).doubleValue)
+let width = CGFloat((json["width"] as! NSNumber).doubleValue)
+let gap = CGFloat((json["gap"] as! NSNumber).doubleValue)
 
 func color(_ hex: String, _ a: CGFloat = 1) -> CGColor {
     let n = UInt32(hex.dropFirst(), radix: 16) ?? 0
     return CGColor(srgbRed: CGFloat(n >> 16 & 0xff) / 255, green: CGFloat(n >> 8 & 0xff) / 255, blue: CGFloat(n & 0xff) / 255, alpha: a)
 }
-func gradient(_ colors: [CGColor], _ locations: [CGFloat]) -> CGGradient {
-    CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: locations)!
-}
-
-/// Builds a path from the same M/L/Q/Z commands the SVG uses.
-func shapePath(_ name: String) -> CGPath {
-    let path = CGMutablePath()
-    for cmd in shapes[name]!["path"] as! [[Any]] {
-        let op = cmd[0] as! String
-        let n = cmd.dropFirst().map { CGFloat(($0 as! NSNumber).doubleValue) }
-        switch op {
-        case "M": path.move(to: CGPoint(x: n[0], y: n[1]))
-        case "L": path.addLine(to: CGPoint(x: n[0], y: n[1]))
-        case "Q": path.addQuadCurve(to: CGPoint(x: n[2], y: n[3]), control: CGPoint(x: n[0], y: n[1]))
-        default: path.closeSubpath()
-        }
-    }
-    return path
-}
-
-func fill(_ name: String, in ctx: CGContext) {
-    let g = shapes[name]!["gradient"] as! [String: Any]
-    let from = g["from"] as! [Double], to = g["to"] as! [Double]
-    let stops = g["stops"] as! [[Any]]
-    ctx.saveGState()
-    ctx.addPath(shapePath(name)); ctx.clip()
-    ctx.drawLinearGradient(gradient(stops.map { color($0[1] as! String) }, stops.map { CGFloat(($0[0] as! NSNumber).doubleValue) }),
-                           start: CGPoint(x: from[0], y: from[1]), end: CGPoint(x: to[0], y: to[1]),
-                           options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    ctx.restoreGState()
-}
+func point(_ v: Any?) -> CGPoint { let a = v as! [Double]; return CGPoint(x: a[0], y: a[1]) }
+func degrees(_ v: Any?) -> CGFloat { CGFloat((v as! NSNumber).doubleValue) * .pi / 180 }
 
 func draw(_ ctx: CGContext) {
-    ctx.translateBy(x: 0, y: size); ctx.scaleBy(x: 1, y: -1)   // SVG coordinates
+    ctx.translateBy(x: 0, y: size); ctx.scaleBy(x: 1, y: -1)   // SVG coordinates (y down)
     let tileRect = CGRect(x: 100, y: 100, width: 824, height: 824)
     let tile = CGPath(roundedRect: tileRect, cornerWidth: 185, cornerHeight: 185, transform: nil)
 
-    // Outer blue glow, then the dark tile.
+    // Light tile: white to soft grey, soft shadow, fine rim.
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: 30, color: color("#1E4BFF", 0.16))
-    ctx.addPath(tile); ctx.setFillColor(color("#01030C")); ctx.fillPath()
+    ctx.setShadow(offset: CGSize(width: 0, height: 10), blur: 28, color: color("#0B1220", 0.18))
+    ctx.addPath(tile); ctx.setFillColor(color("#FFFFFF")); ctx.fillPath()
     ctx.restoreGState()
     ctx.saveGState()
     ctx.addPath(tile); ctx.clip()
     ctx.drawLinearGradient(CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                                      colors: [color("#040A24"), color("#01030C"), color("#030820")] as CFArray, locations: [0, 0.5, 1])!,
+                                      colors: [color("#FFFFFF"), color("#EEF1F6")] as CFArray, locations: [0, 1])!,
                            start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 924), options: [])
-    // Inner edge glow: a shadow cast inward from everything outside the tile.
-    ctx.setShadow(offset: .zero, blur: 60, color: color("#1F52FF", 0.95))
-    let frame = CGMutablePath(); frame.addRect(tileRect.insetBy(dx: -300, dy: -300)); frame.addPath(tile)
-    ctx.addPath(frame); ctx.setFillColor(color("#1F52FF")); ctx.fillPath(using: .evenOdd)
     ctx.restoreGState()
-    ctx.saveGState()
-    ctx.addPath(tile.copy(strokingWithWidth: 3, lineCap: .round, lineJoin: .round, miterLimit: 4))
-    ctx.setFillColor(color("#3D74FF", 0.55)); ctx.fillPath()
-    ctx.restoreGState()
+    ctx.addPath(CGPath(roundedRect: tileRect.insetBy(dx: 2, dy: 2), cornerWidth: 183, cornerHeight: 183, transform: nil))
+    ctx.setStrokeColor(color("#D5DAE3")); ctx.setLineWidth(4); ctx.strokePath()
 
-    // Glow behind the ribbon.
-    let union = CGMutablePath()
-    order.forEach { union.addPath(shapePath($0)) }
+    // The knot, inset in the tile. Each strand is drawn in its own layer and the
+    // strands crossing over it are erased from that layer with a gap around them.
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: 56, color: color("#1E5BFF", 0.8))
-    ctx.addPath(union); ctx.setFillColor(color("#1E5BFF", 0.55)); ctx.fillPath()
+    ctx.translateBy(x: 512, y: 512); ctx.scaleBy(x: 1.02, y: 1.02); ctx.translateBy(x: -512, y: -512)
+    for st in strands {
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        let path = CGMutablePath()
+        path.addArc(center: point(st["lobe"]), radius: radius, startAngle: degrees(st["theta0"]), endAngle: degrees(st["theta1"]), clockwise: true)
+        path.addLine(to: point(st["lineEnd"]))
+        ctx.addPath(path)
+        ctx.setStrokeColor(color(json["color"] as! String)); ctx.setLineWidth(width); ctx.setLineCap(.butt); ctx.strokePath()
+        ctx.setBlendMode(.clear)
+        for seg in st["cutters"] as! [[Any]] {
+            ctx.move(to: point(seg[0])); ctx.addLine(to: point(seg[1]))
+            ctx.setLineWidth(width + 2 * gap); ctx.strokePath()
+        }
+        ctx.setBlendMode(.normal)
+        ctx.endTransparencyLayer()
+    }
     ctx.restoreGState()
-
-    // The ribbon: the fold, its crease shading, then the bands.
-    fill("fold", in: ctx)
-    for c in creases {
-        let a = c["a"]!, b = c["b"]!, into = c["into"]!
-        let mid = CGPoint(x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2)
-        ctx.saveGState()
-        ctx.addPath(shapePath("fold")); ctx.clip()
-        ctx.drawLinearGradient(gradient([color("#020A40", 0.32), color("#020A40", 0)], [0, 1]),
-                               start: mid, end: CGPoint(x: mid.x + into[0] * 38, y: mid.y + into[1] * 38), options: [.drawsBeforeStartLocation])
-        ctx.restoreGState()
-    }
-    fill("top", in: ctx)
-    fill("bottom", in: ctx)
-    let gap = CGMutablePath()
-    gap.addLines(between: gapPoints); gap.closeSubpath()
-    ctx.addPath(gap); ctx.setFillColor(color("#01030C")); ctx.fillPath()
-    // Fine light lines on the creases, brightest at the bend.
-    for c in creases {
-        let a = CGPoint(x: c["a"]![0], y: c["a"]![1]), b = CGPoint(x: c["b"]![0], y: c["b"]![1])
-        ctx.saveGState()
-        let line = CGMutablePath(); line.move(to: a); line.addLine(to: b)
-        ctx.addPath(line.copy(strokingWithWidth: 3, lineCap: .round, lineJoin: .round, miterLimit: 4)); ctx.clip()
-        ctx.drawLinearGradient(gradient([color("#E6F7FF", 0), color("#E6F7FF", 0.45), color("#F4FCFF", 0.9)], [0, 0.55, 1]),
-                               start: a, end: b, options: [])
-        ctx.restoreGState()
-    }
 }
 
 func render(_ px: Int) -> NSBitmapImageRep {

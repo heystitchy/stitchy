@@ -31,13 +31,17 @@ struct AppleNotesView: View {
             VStack(spacing: 6) {
                 HStack(spacing: 5) {
                     SearchField(text: $query, prompt: "Search Notes")
-                    IconButton(symbol: "square.and.pencil", size: 10, diameter: 24, help: "New Note in Apple Notes") { notes.startCompose() }
+                    Button { withAnimation(.spring(duration: 0.35, bounce: 0.25)) { notes.startCompose() } } label: {
+                        Image(systemName: "square.and.pencil").font(.system(size: 12, weight: .semibold)).foregroundStyle(.yellow)
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plainHit).help("New Note in Apple Notes")
                 }
                 HStack(spacing: 4) {
                     folderMenu
                     Spacer(minLength: 0)
                     if case .loading = notes.status {
-                        ProgressView().controlSize(.mini)
+                        LoadingRing(color: .secondaryLabelColor, animating: true).frame(width: 10, height: 10)
                     } else {
                         Button { Task { await notes.refresh(force: true) } } label: {
                             Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .semibold))
@@ -46,10 +50,15 @@ struct AppleNotesView: View {
                     }
                 }
                 IslandScroll(axis: .vertical) {
-                    VStack(spacing: 1) {
-                        ForEach(notes.search(query, folderID: folderID).prefix(150)) { note in
-                            Button { Task { await notes.select(note.id) } } label: { NoteRow(note: note, selected: notes.selectedID == note.id) }
-                                .buttonStyle(.plainHit)
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(Self.sections(notes.search(query, folderID: folderID).prefix(150)), id: \.title) { section in
+                            Text(section.title).font(.system(size: 9.5, weight: .bold)).foregroundStyle(Color.tertiaryText)
+                                .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 1)
+                            ForEach(section.notes) { note in
+                                Button { Task { await notes.select(note.id) } } label: { NoteRow(note: note, selected: notes.selectedID == note.id) }
+                                    .buttonStyle(.plainHit)
+                                    .transition(.opacity.combined(with: .offset(y: 4)))
+                            }
                         }
                         if notes.search(query, folderID: folderID).isEmpty, case .ready = notes.status {
                             Text(query.isEmpty ? "No notes" : "No matches").font(.system(size: 10.5)).foregroundStyle(Color.tertiaryText).padding(.top, 12)
@@ -62,6 +71,20 @@ struct AppleNotesView: View {
             NoteDetailPane(folderID: folderID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// Groups notes the way Notes does: Today, Previous 7 Days, Previous 30 Days, Earlier.
+    static func sections(_ list: some Sequence<AppleNotesService.Note>) -> [(title: String, notes: [AppleNotesService.Note])] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        func bucket(_ d: Date) -> Int {
+            if d >= today { return 0 }
+            let days = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: today).day ?? 99
+            return days <= 7 ? 1 : days <= 30 ? 2 : 3
+        }
+        let titles = ["Today", "Previous 7 Days", "Previous 30 Days", "Earlier"]
+        let grouped = Dictionary(grouping: list, by: { bucket($0.modified) })
+        return (0..<4).compactMap { i in grouped[i].map { (titles[i], $0) } }
     }
 
     private var folderMenu: some View {
@@ -109,6 +132,7 @@ struct AppleNotesView: View {
 private struct NoteRow: View {
     let note: AppleNotesService.Note
     let selected: Bool
+    @State private var hovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -116,13 +140,28 @@ private struct NoteRow: View {
                 if note.locked { Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(Color.secondaryText) }
                 Text(note.name.isEmpty ? "Untitled" : note.name).font(DS.body.weight(.semibold)).lineLimit(1)
             }
-            Text("\(note.folder) · \(note.modified.formatted(.relative(presentation: .named)))")
-                .font(.system(size: 9.5)).foregroundStyle(Color.tertiaryText).lineLimit(1)
+            HStack(spacing: 4) {
+                Text(Self.stamp(note.modified)).foregroundStyle(selected ? .white.opacity(0.8) : Color.secondaryText)
+                Image(systemName: "folder").font(.system(size: 7.5))
+                Text(note.folder).lineLimit(1)
+            }
+            .font(.system(size: 9.5)).foregroundStyle(Color.tertiaryText).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(selected ? 0.12 : 0)))
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? Color.yellow.opacity(0.28) : hovering ? .white.opacity(0.06) : .clear))
         .contentShape(Rectangle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .animation(.spring(duration: 0.3, bounce: 0.15), value: selected)
+    }
+
+    /// Time for today, weekday this week, otherwise a short date (like Notes).
+    static func stamp(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        if let days = cal.dateComponents([.day], from: d, to: Date()).day, days < 7 { return d.formatted(.dateTime.weekday(.wide)) }
+        return d.formatted(date: .numeric, time: .omitted)
     }
 }
 
@@ -151,9 +190,9 @@ private struct NoteDetailPane: View {
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             } else if let id = notes.selectedID, let note = notes.notes.first(where: { $0.id == id }) {
-                header(title: note.name, subtitle: "\(note.folder) · \(note.account)")
+                header(title: note.name, subtitle: "\(note.modified.formatted(.dateTime.month(.wide).day().year().hour().minute())) · \(note.folder)")
                 if notes.isLoadingDetail {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    LoadingRing(color: .secondaryLabelColor, animating: true).frame(width: 16, height: 16).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let detail = notes.detail, detail.id == id {
                     if let reason = detail.readOnlyReason {
                         IslandScroll(axis: .vertical) {
@@ -181,6 +220,8 @@ private struct NoteDetailPane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .animation(.spring(duration: 0.32, bounce: 0.15), value: notes.selectedID)
+        .animation(.spring(duration: 0.32, bounce: 0.15), value: notes.isComposing)
         .onChange(of: notes.detail?.id) { _, _ in draft = notes.detail?.text ?? "" }
         .onChange(of: notes.isComposing) { _, composing in if composing { draft = ""; focused = true } }
         .onAppear { draft = notes.isComposing ? "" : notes.detail?.text ?? "" }
@@ -210,8 +251,9 @@ private struct NoteDetailPane: View {
 
     private func header(title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title.isEmpty ? "Untitled" : title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-            Text(subtitle).font(.system(size: 10)).foregroundStyle(Color.tertiaryText).lineLimit(1)
+            Text(title.isEmpty ? "Untitled" : title).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                .contentTransition(.opacity)
+            Text(subtitle).font(.system(size: 9.5, weight: .medium)).foregroundStyle(Color.tertiaryText).lineLimit(1)
         }
     }
 
