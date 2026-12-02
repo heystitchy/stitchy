@@ -137,7 +137,7 @@ struct AppleScriptRunnerTests {
     }
 }
 
-@Suite struct DroppyRoundTests {
+@Suite struct ShelfRoundTests {
     @Test func focusShortcutIsAValidSetFocusWorkflow() throws {
         for on in [true, false] {
             let data = try PropertyListSerialization.data(fromPropertyList: FocusService.workflow(focusOn: on), format: .binary, options: 0)
@@ -561,7 +561,7 @@ private extension NSColor {
     }
 }
 
-@Suite struct DroppyHomeTests {
+@Suite struct HomeTests {
     @Test func batteryLowShowsSliverNotEmpty() {
         let low = BatterySnapshot(hasBattery: true, percent: 6)
         #expect(low.symbol == "battery.25percent" && low.tint == .red)

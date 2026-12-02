@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-/// Droppy-style Floating Player: a small always-on-top music window you can
+/// Floating Player: a small always-on-top music window you can
 /// drag anywhere. Two sizes: Mini (strip) and Player (big artwork + scrubber).
 @MainActor
 final class FloatingPlayerController {

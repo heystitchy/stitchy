@@ -171,7 +171,7 @@ final class LockScreenArtController {
     }
 }
 
-/// How a cover sits on the screen: shown whole, like Droppy and Apple's
+/// How a cover sits on the screen: shown whole, like Apple's
 /// full-screen art, so nothing is cut off the top or sides. Only art whose
 /// shape almost matches the screen (cropping at most `maxCrop`, e.g. a 16:9
 /// video frame) fills edge to edge.

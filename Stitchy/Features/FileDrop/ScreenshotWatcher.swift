@@ -2,7 +2,7 @@
 import Foundation
 import Observation
 
-/// Puts new screenshots on the shelf (Droppy-style). A live Spotlight query
+/// Puts new screenshots on the shelf. A live Spotlight query
 /// on `kMDItemIsScreenCapture` sees them wherever macOS saves them, with no
 /// polling and no folder watch. Only screenshots taken after `start()` count.
 @MainActor

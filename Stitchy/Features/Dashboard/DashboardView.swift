@@ -242,7 +242,7 @@ struct ControlToggles: View {
     }
 }
 
-/// Droppy-style per-app volume sliders.
+/// Per-app volume sliders.
 struct AppVolumePanel: View {
     @Environment(AppVolumeMixer.self) private var mixer
 

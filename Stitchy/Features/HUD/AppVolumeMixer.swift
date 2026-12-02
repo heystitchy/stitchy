@@ -4,7 +4,7 @@ import AudioToolbox
 import CoreAudio
 import Observation
 
-/// Droppy-style per-app volume ("Audio Control"), using public CoreAudio
+/// Per-app volume ("Audio Control"), using public CoreAudio
 /// process taps (macOS 14.2+). An app at 100 % is untouched. Below that,
 /// Stitchy taps the app's audio with `mutedWhenTapped` (macOS silences the
 /// original) and plays the tapped audio to the current output at the chosen

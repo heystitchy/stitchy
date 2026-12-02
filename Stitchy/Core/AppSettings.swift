@@ -180,7 +180,7 @@ final class AppSettings {
 
     // Shelf
     var shelfPreviews = true { didSet { save(shelfPreviews, "shelfPreviews") } }
-    /// Droppy-style: new screenshots appear on the shelf. Opt-in.
+    /// New screenshots appear on the shelf. Opt-in.
     var screenshotsToShelf = false { didSet { save(screenshotsToShelf, "screenshotsToShelf") } }
     /// Tracked folder: new files in it land on the shelf. Empty = off.
     var trackedFolder = "" { didSet { save(trackedFolder, "trackedFolder") } }

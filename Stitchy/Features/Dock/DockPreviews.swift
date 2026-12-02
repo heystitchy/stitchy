@@ -4,7 +4,7 @@ import ApplicationServices
 import ScreenCaptureKit
 import SwiftUI
 
-/// Droppy/DockDoor-style live window previews: hover an app in the Dock and
+/// Live window previews: hover an app in the Dock and
 /// its windows appear above the icon; click one to bring it forward.
 ///  - Accessibility: the Dock reports which icon is under the pointer
 ///    (`AXSelectedChildrenChanged`) and raises/unminimizes the window you pick.

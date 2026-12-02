@@ -7,7 +7,7 @@ import Observation
 import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
-/// Temporary holding area for dropped files (inspired by Droppy).
+/// Temporary holding area for dropped files.
 ///
 /// The shelf only stores *references* to files. Removing an item or clearing
 /// the shelf never touches the file on disk; nothing is ever moved, copied

@@ -42,10 +42,10 @@ final class BluetoothMonitor: NSObject {
 
     @objc nonisolated private func didConnect(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         let info = Self.describe(device)
-        // IOBluetooth delivers these on the main thread; the box only
-        // carries the device reference into the main-actor closure.
+        // Usually the main thread, but macOS can deliver from a CoreBluetooth queue
+        // (assuming main there crashed the app). The box carries the device across.
         let box = UncheckedBox(device)
-        MainActor.assumeIsolated {
+        Self.onMain { [self] in
             let device = box.value
             guard !connected.contains(where: { $0.id == info.id }) else { return }
             connected.append(info)
@@ -55,6 +55,11 @@ final class BluetoothMonitor: NSObject {
                 if Self.isAudio(info) { announceBattery(of: info) }
             }
         }
+    }
+
+    /// Runs `body` on the main actor: right away on the main thread, otherwise queued there.
+    nonisolated private static func onMain(_ body: @escaping @MainActor @Sendable () -> Void) {
+        if Thread.isMainThread { MainActor.assumeIsolated(body) } else { DispatchQueue.main.async(execute: body) }
     }
 
     // MARK: Headphone battery
@@ -122,7 +127,7 @@ final class BluetoothMonitor: NSObject {
 
     @objc nonisolated private func didDisconnect(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         let id = device.addressString ?? ""
-        MainActor.assumeIsolated {
+        Self.onMain { [self] in
             guard let device = connected.first(where: { $0.id == id }) else { return }
             connected.removeAll { $0.id == id }
             disconnectNotes.removeValue(forKey: id)?.unregister()
