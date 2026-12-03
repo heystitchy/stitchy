@@ -23,7 +23,7 @@ All notable changes to Stitchy. Dates are in UTC.
     imports arrive disabled.
   - Custom icons: about 100 symbols, a drawn rocket, or your own image.
 - One-click **Do Not Disturb** using the system shortcut (⌃⌥⌘D) after you agree.
-- New app icon: a snow-capped glass island with two eyes on a blue Liquid Glass tile,
+- New app icon: a snow-capped glass island with two eyes on a navy Liquid Glass tile,
   with animated versions and Christmas and Halloween editions.
 - The menu bar icon is now the Stitchy mark (island, eyes and snow) instead of a plain capsule.
 - Documentation set and the GPL-3.0-or-later license.

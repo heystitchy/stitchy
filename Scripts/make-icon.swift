@@ -2,8 +2,8 @@
 // Renders Stitchy's app icon and its seasonal versions.
 // Run: swift -O Scripts/make-icon.swift [preview-dir]
 //
-// A black glass island with two eyes and a cap of snow, centred on a blue
-// Liquid Glass tile (#176BFF). Two seasonal versions: Christmas (a Santa hat
+// A black glass island with two eyes and a cap of snow, centred on a navy
+// Liquid Glass tile (#172B45). Two seasonal versions: Christmas (a Santa hat
 // over most of the snow) and Halloween (the island peeking out of a pumpkin,
 // with a little snow on and in it).
 //
@@ -77,7 +77,7 @@ var eyeSize: (a: Float, b: Float) = (30, 50)
 
 let tile = (cx: Float(512), cy: Float(512), hw: Float(412), hh: Float(412), r: Float(185))
 var island = (cx: Float(512), cy: Float(540), hw: Float(250), hh: Float(92))
-let blue = RGB(0x176BFF)
+let blue = RGB(0x172B45)
 
 func setVariant(_ v: Variant) {
     variant = v
@@ -399,10 +399,10 @@ func sample(_ x: Float, _ y: Float) -> (RGB, Float) {
     return (col, alpha)
 }
 
-/// The blue Liquid Glass tile: one smooth gradient from pale blue at the top
-/// to deep saturated blue at the bottom, a thick rounded bevel that catches
+/// The navy Liquid Glass tile: one smooth gradient from lighter navy at the
+/// top to deep navy at the bottom, a thick rounded bevel that catches
 /// light all the way round (brightest at the upper left), a fine bright edge,
-/// and a soft deep-blue shadow under whatever sits on it.
+/// and a soft dark navy shadow under whatever sits on it.
 func glass(_ x: Float, _ y: Float, _ d: Float) -> RGB {
     let depth = -d
     let e: Float = 1
@@ -411,12 +411,12 @@ func glass(_ x: Float, _ y: Float, _ d: Float) -> RGB {
     let nl = max((nx * nx + ny * ny).squareRoot(), 1e-4); nx /= nl; ny /= nl
 
     let t = clamp01((y - 100) / 824)
-    let top = RGB(0x93BEFF), mid = RGB(0x2F78FF), deep = RGB(0x0038E6)
+    let top = RGB(0x3D5A86), mid = RGB(0x172B45), deep = RGB(0x0B1627)
     var c = t < 0.45 ? mix(top, mid, smooth(0, 0.45, t)) : mix(mid, deep, smooth(0.45, 1, t))
-    c = mix(c, RGB(0xBFD6FF), 0.10 * smooth(0.22, 0, t))                    // soft band of light across the top
+    c = mix(c, RGB(0x7F9AC4), 0.10 * smooth(0.22, 0, t))                    // soft band of light across the top
 
-    // Shadow under the object, deep blue rather than grey.
-    let shade = RGB(0x0024A8)
+    // Shadow under the object, dark navy rather than grey.
+    let shade = RGB(0x050B15)
     if variant == .halloween {
         let sh = ellipse(x, y, cx: 512, cy: pumpkin.cy + pumpkin.b - 30, a: 280, b: 48)
         c = mix(c, shade, 0.45 * exp(-max(0, sh) / 40))
@@ -434,7 +434,7 @@ func glass(_ x: Float, _ y: Float, _ d: Float) -> RGB {
     let w: Float = 34
     let k = clamp01(1 - depth / w)
     let bevel = k * k * (3 - 2 * k)
-    c = mix(c, RGB(0xD6E6FF), bevel * (0.36 + 0.5 * toLight + 0.16 * back))
+    c = mix(c, RGB(0xA0B6D8), bevel * (0.36 + 0.5 * toLight + 0.16 * back))
     c = c * (1 - 0.10 * exp(-pow((depth - w) / 6, 2)) * (0.6 + 0.4 * back))   // seam where bevel meets the face
     c = c + RGB(1, 1, 1) * (exp(-depth / 1.8) * (0.35 + 0.65 * toLight) * 0.7)  // fine bright edge
     return c
@@ -539,7 +539,7 @@ func baseImage(_ set: Set<Layer>) -> String {
     let crop = image(px).cropping(to: CGRect(x: 100, y: 100, width: 824, height: 824))!
     let ctx = CGContext(data: nil, width: 824, height: 824, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    ctx.setFillColor(CGColor(srgbRed: 0.09, green: 0.42, blue: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 824, height: 824))
+    ctx.setFillColor(CGColor(srgbRed: 0.090, green: 0.169, blue: 0.271, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 824, height: 824))
     ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 824, height: 824))
     let jpeg = NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .jpeg, properties: [.compressionFactor: 0.86])!
     return "<image x=\"100\" y=\"100\" width=\"824\" height=\"824\" clip-path=\"url(#tile)\" href=\"data:image/jpeg;base64,\(jpeg.base64EncodedString())\"/>"

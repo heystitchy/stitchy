@@ -51,7 +51,7 @@ builds and publishing releases.
 ## App icon
 
 The logo is a black glass island with two eyes and a cap of snow, centred on a
-blue Liquid Glass tile (#176BFF): one smooth gradient from pale to deep blue
+navy Liquid Glass tile (#172B45): one smooth gradient from lighter to deeper navy
 with a thick, light-catching bevel round the edge. There are two seasonal versions: Christmas,
 with a Santa hat over most of the snow, and Halloween, with the island fully
 inside a carved pumpkin, its eyes showing through two eye holes and a little
