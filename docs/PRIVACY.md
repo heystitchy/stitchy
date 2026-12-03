@@ -71,3 +71,7 @@ Settings › Island.
 - Notes and Clipboard can be locked behind Touch ID.
 - Coding-agent activity shows the tool name and file name only, never file
   contents or prompts.
+
+## Contact
+
+Questions about privacy or your data: [privacy@heystitchy.app](mailto:privacy@heystitchy.app).

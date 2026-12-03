@@ -2,9 +2,9 @@
 
 ## Reporting a vulnerability
 
-Please report security problems privately using the repository host's private
-vulnerability reporting (for example, GitHub's **Security › Report a
-vulnerability**), not a public issue. Include steps to reproduce and the affected
+Please report security problems privately, not in a public issue: email
+[security@heystitchy.app](mailto:security@heystitchy.app), or use GitHub's
+**Security › Report a vulnerability** on this repository. Include steps to reproduce and the affected
 version. You'll get a reply as soon as possible, and credit if you'd like it.
 
 ## Scope

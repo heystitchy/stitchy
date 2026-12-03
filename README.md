@@ -82,6 +82,17 @@ See [Building](docs/BUILDING.md) and [CI, nightly builds and releases](docs/RELE
 | [Contributing](CONTRIBUTING.md) | How to help |
 | [Security](SECURITY.md) | Reporting vulnerabilities |
 
+## Contact
+
+| For | Email |
+|---|---|
+| General questions | [hello@heystitchy.app](mailto:hello@heystitchy.app) |
+| Help using Stitchy | [support@heystitchy.app](mailto:support@heystitchy.app) |
+| Security reports | [security@heystitchy.app](mailto:security@heystitchy.app) (see [SECURITY.md](SECURITY.md)) |
+| Privacy questions | [privacy@heystitchy.app](mailto:privacy@heystitchy.app) |
+
+Bugs and feature requests go in [GitHub issues](https://github.com/heystitchy/stitchy/issues).
+
 ## License
 
 Copyright © 2026 Stitchy contributors.

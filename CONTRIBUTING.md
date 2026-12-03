@@ -45,4 +45,5 @@ and what happened. Logs help:
 log stream --predicate 'subsystem == "app.stitchy.Stitchy"' --level info
 ```
 
+For help using Stitchy, email [support@heystitchy.app](mailto:support@heystitchy.app).
 For security problems, see [SECURITY.md](SECURITY.md) instead.
