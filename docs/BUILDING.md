@@ -16,7 +16,7 @@ open build/Stitchy.app
 Scripts/build-app.sh --install  # also copies to ~/Applications
 Scripts/build-app.sh --debug    # debug configuration
 Scripts/test.sh                 # unit + integration tests (Swift Testing)
-swift Scripts/make-icon.swift   # regenerate the app icon
+swift -O Scripts/make-icon.swift   # regenerate the app icon
 ```
 
 **Xcode:** open `Package.swift` to browse, edit and debug. Notifications,
@@ -50,21 +50,33 @@ builds and publishing releases.
 
 ## App icon
 
-The logo is a knot of four interlocking hooks in electric blue (#176BFF), woven
-over and under, on a light rounded tile. Its geometry lives in `Scripts/make-logo-svg.py`:
+The logo is a black glass island with two eyes and a cap of snow, centred on a
+blue Liquid Glass tile (#176BFF): one smooth gradient from pale to deep blue
+with a thick, light-catching bevel round the edge. There are two seasonal versions: Christmas,
+with a Santa hat over most of the snow, and Halloween, with the island fully
+inside a carved pumpkin, its eyes showing through two eye holes and a little
+snow on top. `Scripts/make-icon.swift`
+draws all of them per pixel with signed distance fields and procedural noise.
 
 ```bash
-python3 Scripts/make-logo-svg.py   # docs/logo: geometry.json, SVGs, animated SVG, preview.html
+swift -O Scripts/make-icon.swift              # AppIcon.icns, docs/icon.png and everything in docs/logo
+swift -O Scripts/make-icon.swift /tmp/icons   # preview only: one PNG per version
 ```
 
-Outputs in `docs/logo/`: `stitchy-mark.svg` (the knot alone, blue), `stitchy-mark-mono.svg` (black), `stitchy-icon.svg`
-(on its tile), `stitchy-icon-animated.svg` (a loop: each hook draws itself in, holds, then withdraws) and `preview.html` to watch it in a browser.
-The app icon is drawn from the same `geometry.json`:
+`-O` matters: unoptimised, the render takes much longer.
 
-```bash
-swift Scripts/make-icon.swift                 # writes Stitchy/Resources/AppIcon.icns
-swift Scripts/make-icon.swift /tmp/icon.png   # preview only (1024 px and 64 px PNGs)
-```
+Outputs in `docs/logo/`, for each version (`stitchy-icon`, `stitchy-icon-christmas`,
+`stitchy-icon-halloween`):
+
+- `…-1024.png`: the still icon.
+- `…-animated.svg`: an 8-second CSS loop. The eyes blink, look up at the snow,
+  glance left and right and settle, in quick movements with a small overshoot.
+  The Christmas hat sways and its pompom swings; the Halloween pumpkin
+  wobbles while the light behind the eye holes flickers. Snow falls in both seasonal
+  versions. Everything stays still under reduced motion.
+
+The flat marks, `stitchy-mark.svg` (colour) and `stitchy-mark-mono.svg`
+(black), are hand-written SVGs.
 
 ## Debugging
 
