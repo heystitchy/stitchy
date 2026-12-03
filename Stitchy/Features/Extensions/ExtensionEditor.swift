@@ -768,9 +768,10 @@ struct ExtensionsSettingsView: View {
     @Environment(ExtensionDataService.self) private var data
     @State private var confirmDelete: StitchyExtension?
     @State private var shareMessage: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Form {
+        SettingsPage(.extensions) {
             Section {
                 if store.extensions.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -794,7 +795,7 @@ struct ExtensionsSettingsView: View {
                 if let shareMessage { Text(shareMessage).font(.caption).foregroundStyle(.secondary) }
             }
         }
-        .formStyle(.grouped)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1), value: store.extensions.map(\.id))
         .alert("Delete \(confirmDelete?.name ?? "extension")?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button("Delete", role: .destructive) {
                 if let e = confirmDelete { store.delete(e.id); data.forget(e.id) }

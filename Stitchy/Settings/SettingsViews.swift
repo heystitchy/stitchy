@@ -16,10 +16,11 @@ struct GeneralSettingsView: View {
     @State private var loginError: String?
     @State private var confirmReset = false
     @Environment(SensitiveGate.self) private var gate
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        SettingsPage(.general) {
             Section {
                 Toggle("Launch at login", isOn: Binding(
                     get: { loginStatus == .enabled || loginStatus == .requiresApproval },
@@ -61,7 +62,7 @@ struct GeneralSettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .settingsReveal(loginStatus, reduceMotion: reduceMotion)
         .onAppear { loginStatus = LaunchAtLogin.status }
         .confirmationDialog("Reset all Stitchy settings?", isPresented: $confirmReset) {
             Button("Reset", role: .destructive) {
@@ -78,10 +79,11 @@ struct GeneralSettingsView: View {
 struct IslandSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(IslandModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        SettingsPage(.island) {
             Section("Appearance") {
                 Picker("Style", selection: $settings.style) {
                     ForEach(IslandStyle.allCases) { Text($0.title).tag($0) }
@@ -90,7 +92,7 @@ struct IslandSettingsView: View {
                 slider("Notch width", $settings.notchWidth, 150...280, "pt")
                 Toggle("Match menu bar height", isOn: Binding(
                     get: { settings.notchHeight == 0 },
-                    set: { settings.notchHeight = $0 ? 0 : Double(model.menuBarHeight.rounded()) }
+                    set: { on in withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1)) { settings.notchHeight = on ? 0 : Double(model.menuBarHeight.rounded()) } }
                 ))
                 if settings.notchHeight > 0 {
                     slider("Notch height", $settings.notchHeight, 22...48, "pt")
@@ -98,20 +100,30 @@ struct IslandSettingsView: View {
                 slider("Expanded width", $settings.expandedWidth, 420...560, "pt")
                 Toggle("Dynamic Glass", isOn: $settings.dynamicGlass)
                     .help("When open, the island is solid black at the top and turns to frosted glass below.")
+            }
+            Section {
                 slider("Distance from top", $settings.topGap, 0...40, "pt")
                 slider("Horizontal offset", $settings.horizontalOffset, -300...300, "pt")
-                Toggle("Show on the Lock Screen", isOn: $settings.lockScreenIsland)
-                Toggle("Full-screen music on the Lock Screen", isOn: $settings.lockScreenArt).disabled(!settings.lockScreenIsland)
-                Text("Uses private macOS window-server APIs (adapted from SkyLightWindow, MIT). While locked, the island shows only Now Playing, lyrics and the time: no notes, clipboard, files or settings. Turning this off takes effect after restarting Stitchy. A future macOS update may break it; Stitchy then just hides it.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Hide when an app is in full screen", isOn: $settings.hideInFullScreen)
                 HStack {
-                    Toggle("Hide when an app is in full screen", isOn: $settings.hideInFullScreen)
                     Spacer()
-                    Button("Restore Defaults") {
-                        settings.notchWidth = 190; settings.notchHeight = 0; settings.expandedWidth = 460
-                        settings.topGap = 0; settings.horizontalOffset = 0
+                    Button("Restore Default Size & Position") {
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.15)) {
+                            settings.notchWidth = 190; settings.notchHeight = 0; settings.expandedWidth = 460
+                            settings.topGap = 0; settings.horizontalOffset = 0
+                        }
                     }
                 }
+            } header: {
+                Text("Position")
+            }
+            Section {
+                Toggle("Show on the Lock Screen", isOn: $settings.lockScreenIsland)
+                Toggle("Full-screen music on the Lock Screen", isOn: $settings.lockScreenArt).disabled(!settings.lockScreenIsland)
+            } header: {
+                Text("Lock Screen")
+            } footer: {
+                Text("Uses private macOS window-server APIs (adapted from SkyLightWindow, MIT). While locked, the island shows only Now Playing, lyrics and the time: no notes, clipboard, files or settings. Turning this off takes effect after restarting Stitchy. A future macOS update may break it; Stitchy then just hides it.")
             }
             Section("Expansion") {
                 Toggle("Expand on hover", isOn: $settings.hoverToExpand)
@@ -135,7 +147,7 @@ struct IslandSettingsView: View {
                 Text("Hover sensitivity adds slack around the island so it doesn't flicker at the edge. Reduce Motion always uses short, simple transitions.")
             }
         }
-        .formStyle(.grouped)
+        .settingsReveal(settings.notchHeight > 0, reduceMotion: reduceMotion)
     }
 }
 
@@ -155,10 +167,11 @@ func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Doub
 struct FeaturesSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(CalendarService.self) private var calendar
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        SettingsPage(.features) {
             Section("Island & Alerts") {
                 feature("Live Alerts & Activity Feed", "bell.fill", .red, "Short alerts in the island and a history feed.", $settings.alertsEnabled)
                 feature("Calendar", "calendar", .red, "Today's schedule and meeting reminders. Needs calendar access.", Binding(
@@ -170,7 +183,7 @@ struct FeaturesSettingsView: View {
                 feature("Camera Guard", "video.fill", .green, "Shows when the camera or microphone is in use.", $settings.privacyGuardEnabled)
             }
             Section("Media") {
-                feature("Music", "music.note", .pink, "Apple Music and Spotify.", $settings.musicEnabled)
+                feature("Music", "music.note", .red, "Apple Music and Spotify.", $settings.musicEnabled)
                 feature("System HUD", "speaker.wave.2.fill", .gray, "Volume, mute and audio output changes.", $settings.hudEnabled)
             }
             Section("Files & Productivity") {
@@ -178,79 +191,117 @@ struct FeaturesSettingsView: View {
                 feature("Shake to Open Shelf", "hand.draw.fill", .teal, "While dragging a file, shake it to open the shelf.", $settings.shakeToShelf)
                 feature("Downloads", "arrow.down.circle.fill", .blue, "Watches ~/Downloads. macOS asks for folder access.", $settings.downloadsEnabled)
                 feature("Notes", "note.text", .yellow, "Your Apple Notes in the island: browse, search, create, open.", $settings.notesEnabled)
-                feature("Timers", "timer", .orange, "Countdowns, stopwatch and Focus sessions.", $settings.timerEnabled)
+                feature("Timers", "timer", .indigo, "Countdowns, stopwatch and Focus sessions.", $settings.timerEnabled)
                 feature("Launcher", "magnifyingglass", .indigo, "Search apps, folders, Shortcuts and actions.", $settings.launcherEnabled)
                 feature("Tools", "wrench.and.screwdriver.fill", .gray, "Calculator with history, and developer tools (JSON, Base64, hashes, JWT, QR…).", $settings.toolsEnabled)
                 feature("Break Reminders", "figure.walk", .mint, "After a stretch of active use: rest your eyes, move, drink, breathe. Quiet during calls; idle time resets it.", $settings.breakReminders)
                 if settings.breakReminders {
                     Stepper("Every \(Int(settings.breakMinutes)) minutes", value: $settings.breakMinutes, in: 20...120, step: 5)
+                        .padding(.leading, 36)
                 }
             }
             Section("System") {
                 feature("Bluetooth Devices", "stitchy.bluetooth", .blue, "Shows AirPods, keyboards and other devices connecting. macOS asks for Bluetooth access.", $settings.bluetoothEnabled)
                 feature("Drives", "externaldrive.fill", .gray, "USB and SD drives appear with one-tap Eject.", $settings.drivesEnabled)
-                feature("Window Snapping", "rectangle.split.2x1", .orange, "⌃⌥ ←→↑↓ halves · ⌃⌥ U I J K quarters · ⌃⌥ D F G thirds · ⌃⌥ E T two-thirds · ⌃⌥↩ maximize · ⌃⌥C center · ⌃⌥⌘→ next display. Needs Accessibility.", $settings.windowSnapEnabled)
+                feature("Window Snapping", "rectangle.split.2x1", .indigo, "⌃⌥ ←→↑↓ halves · ⌃⌥ U I J K quarters · ⌃⌥ D F G thirds · ⌃⌥ E T two-thirds · ⌃⌥↩ maximize · ⌃⌥C center · ⌃⌥⌘→ next display. Needs Accessibility.", $settings.windowSnapEnabled)
                 feature("Dock Window Previews", "dock.rectangle", .blue, "Hover an app in the Dock to see its windows; click one to switch. Needs Accessibility and Screen Recording.", $settings.dockPreviewsEnabled)
             }
             Section("Developer") {
                 feature("Xcode Build Alerts", "hammer.fill", .blue, "An alert when an Xcode or xcodebuild build finishes: scheme, time, errors. Reads DerivedData logs only.", $settings.xcodeBuildAlerts)
-                feature("Coding Agent Activity", "sparkle", .orange, "Live Claude Code and Codex status, and an alert when they finish. Reads their local session logs; shows only the tool and file name.", $settings.agentActivityEnabled)
-                feature("AI Usage", "sparkle", .orange, "Claude Code and Codex usage from local logs.", $settings.aiUsageEnabled)
+                feature("Coding Agent Activity", "sparkle", .indigo, "Live Claude Code and Codex status, and an alert when they finish. Reads their local session logs; shows only the tool and file name.", $settings.agentActivityEnabled)
+                feature("AI Usage", "sparkle", .indigo, "Claude Code and Codex usage from local logs.", $settings.aiUsageEnabled)
+            }
+        }
+        .settingsReveal(settings.breakReminders, reduceMotion: reduceMotion)
+    }
+}
+
+func feature(_ title: String, _ symbol: String, _ tint: Color, _ detail: String, _ isOn: Binding<Bool>) -> some View {
+    FeatureRow(title: title, symbol: symbol, tint: tint, detail: detail, isOn: isOn)
+}
+
+// MARK: - Live Activities
+
+struct ActivitiesSettingsView: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        SettingsPage(.activities) {
+            Section {
+                Toggle("Show live activities in the compact island", isOn: $settings.compactActivities.animation())
+                Toggle("Show extra activities as bubbles beside the island", isOn: $settings.activityBubbles).disabled(!settings.compactActivities)
             }
             Section {
-                Toggle("Show live activities in the compact island", isOn: $settings.compactActivities)
-                Toggle("Show extra activities as bubbles beside the island", isOn: $settings.activityBubbles).disabled(!settings.compactActivities)
                 Toggle("Timers, stopwatch and Focus", isOn: $settings.showTimerActivity).disabled(!settings.compactActivities)
                 Toggle("Music", isOn: $settings.showMusicActivity).disabled(!settings.compactActivities)
                 Toggle("Downloads and AirDrop", isOn: $settings.showTransferActivity).disabled(!settings.compactActivities)
                 Toggle("Camera and microphone", isOn: $settings.showPrivacyActivity).disabled(!settings.compactActivities)
                 Toggle("Coding agents (Claude Code, Codex)", isOn: $settings.agentActivityEnabled)
             } header: {
-                Text("Activity Visibility")
+                Text("Show")
             } footer: {
                 Text("When several are active, the island shows the most important one: camera/mic, then timers, transfers, then music. All of them are listed on Home.")
             }
-            Section("Music") {
+        }
+    }
+}
+
+// MARK: - Music
+
+struct MusicSettingsView: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        @Bindable var settings = settings
+        SettingsPage(.music) {
+            Section {
                 Toggle("Show an alert when the track changes", isOn: $settings.trackChangeAlerts)
                 Toggle("Artwork, progress and controls (Automation)", isOn: $settings.musicControlsEnabled)
+            } header: {
+                Text("Now Playing")
+            }
+            Section {
                 Toggle("Synced lyrics", isOn: $settings.lyricsEnabled)
                 Toggle("Show the current line in the compact island", isOn: $settings.compactLyrics).disabled(!settings.lyricsEnabled)
+            } header: {
+                Text("Lyrics")
+            } footer: {
                 Text("Lyrics come from LRCLIB (lrclib.net), a free public database: Stitchy sends the song's title, artist, album and length, once per song (results are cached). Spotify doesn't share lyrics with other apps. Lyrics stored with Apple Music tracks are used when LRCLIB has none.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             SpotifySettings()
-            WeatherFocusSettings()
-            CommunicationSettings()
+        }
+    }
+}
+
+// MARK: - Focus & Timers
+
+struct FocusTimersSettingsView: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        SettingsPage(.focus) {
+            FocusSettings()
             Section("Pomodoro") {
                 stepper("Focus", $settings.focusMinutes, 5...90)
                 stepper("Short break", $settings.shortBreakMinutes, 1...30)
                 stepper("Long break", $settings.longBreakMinutes, 5...60)
-                Stepper("Long break every \(Int(settings.sessionsPerLongBreak)) sessions", value: $settings.sessionsPerLongBreak, in: 2...8)
+                LabeledContent("Long break every") {
+                    Stepper("\(Int(settings.sessionsPerLongBreak)) sessions", value: $settings.sessionsPerLongBreak, in: 2...8)
+                        .monospacedDigit()
+                }
             }
             Section("Calendar") {
                 stepper("Remind me before meetings", $settings.meetingReminderMinutes, 0...30)
             }
         }
-        .formStyle(.grouped)
     }
 
     private func stepper(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        Stepper("\(title): \(Int(value.wrappedValue)) min", value: value, in: range)
-    }
-}
-
-func feature(_ title: String, _ symbol: String, _ tint: Color, _ detail: String, _ isOn: Binding<Bool>) -> some View {
-    Toggle(isOn: isOn) {
-        HStack(spacing: 10) {
-            SymbolIcon(name: symbol)
-                .foregroundStyle(.white)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 24, height: 24)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
+        LabeledContent(title) {
+            Stepper("\(Int(value.wrappedValue)) min", value: value, in: range).monospacedDigit()
         }
     }
 }
@@ -260,13 +311,16 @@ func feature(_ title: String, _ symbol: String, _ tint: Color, _ detail: String,
 struct ClipboardSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ClipboardHistory.self) private var clipboard
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        SettingsPage(.clipboard) {
             Section {
                 Toggle("Keep clipboard history", isOn: $settings.clipboardEnabled)
-                Stepper("Remember \(Int(settings.clipboardHistorySize)) items", value: $settings.clipboardHistorySize, in: 5...200, step: 5)
+                LabeledContent("Remember") {
+                    Stepper("\(Int(settings.clipboardHistorySize)) items", value: $settings.clipboardHistorySize, in: 5...200, step: 5).monospacedDigit()
+                }
                 Toggle("Skip items marked concealed or transient", isOn: $settings.clipboardIgnoreConcealed)
                 HStack {
                     Text("\(clipboard.entries.count) items in memory")
@@ -283,11 +337,11 @@ struct ClipboardSettingsView: View {
                     HStack {
                         appLabel(id)
                         Spacer()
-                        Button { settings.clipboardExcludedApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless)
+                        Button { settings.clipboardExcludedApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle.fill") }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
                     }
                 }
-                Button("Add App…") { pickApp() }
+                Button { pickApp() } label: { Label("Add App…", systemImage: "plus") }
             } header: {
                 Text("Never Record Copies From")
             }
@@ -314,7 +368,8 @@ struct ClipboardSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1), value: settings.clipboardExcludedApps)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1), value: settings.trackedFolder)
     }
 
     private func appLabel(_ bundleID: String) -> some View {
@@ -341,9 +396,10 @@ struct ClipboardSettingsView: View {
 struct LauncherSettingsView: View {
     @Environment(Launcher.self) private var launcher
     @State private var showingShortcuts = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Form {
+        SettingsPage(.launcher) {
             Section {
                 if launcher.items.isEmpty {
                     Text("No items yet. Installed apps and Stitchy actions are always searchable.").foregroundStyle(.secondary)
@@ -351,14 +407,15 @@ struct LauncherSettingsView: View {
                 ForEach(launcher.items) { item in
                     HStack(spacing: 8) {
                         if item.kind == .shortcut {
-                            Image(systemName: "square.2.layers.3d.fill").foregroundStyle(.pink).frame(width: 18)
+                            Image(systemName: "square.2.layers.3d.fill").foregroundStyle(Color.accentBlue).frame(width: 18)
                         } else {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: item.target)).resizable().frame(width: 18, height: 18)
                         }
                         Text(item.name)
                         Text(item.kind == .shortcut ? "Shortcut" : item.kind == .folder ? "Folder" : "App").foregroundStyle(.secondary).font(.caption)
                         Spacer()
-                        Button { launcher.remove(item) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                        Button { launcher.remove(item) } label: { Image(systemName: "minus.circle.fill") }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
                     }
                 }
             } header: {
@@ -368,16 +425,16 @@ struct LauncherSettingsView: View {
             }
             Section {
                 HStack {
-                    Button("Add App…") { pick(apps: true) }
-                    Button("Add Folder…") { pick(apps: false) }
-                    Button("Add Shortcut…") {
+                    Button { pick(apps: true) } label: { Label("Add App…", systemImage: "app.badge") }
+                    Button { pick(apps: false) } label: { Label("Add Folder…", systemImage: "folder.badge.plus") }
+                    Button {
                         showingShortcuts = true
                         Task { await launcher.loadShortcuts() }
-                    }
+                    } label: { Label("Add Shortcut…", systemImage: "square.2.layers.3d") }
                 }
             }
         }
-        .formStyle(.grouped)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1), value: launcher.items.map(\.id))
         .sheet(isPresented: $showingShortcuts) { ShortcutPicker() }
     }
 
@@ -460,10 +517,11 @@ struct PrivacySettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(PrivateLock.self) private var lock
     @Environment(SensitiveGate.self) private var gate
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
+        SettingsPage(.privacy) {
             Section {
                 Toggle("Lock Notes and Clipboard", isOn: Binding(
                     get: { settings.privateSectionsLocked },
@@ -537,7 +595,7 @@ struct PrivacySettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .settingsReveal(settings.privateSectionsLocked, reduceMotion: reduceMotion)
         .task {
             notifier.refreshStatus()
             await music.refreshPermission()
@@ -582,16 +640,14 @@ struct PrivacySettingsView: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Text(status.0).foregroundStyle(status.1).font(.callout)
+            StatusPill(text: status.0, color: status.1)
             Button("Manage…", action: action)
         }
     }
 }
 
-struct WeatherFocusSettings: View {
+struct WeatherSettings: View {
     @Environment(AppSettings.self) private var settings
-    @Environment(FocusService.self) private var focus
-    @Environment(Launcher.self) private var launcher
 
     var body: some View {
         @Bindable var settings = settings
@@ -605,6 +661,16 @@ struct WeatherFocusSettings: View {
         } footer: {
             Text("Forecasts from Open-Meteo (free, no account). Choose your place in the Weather tab: your location once, or a city. Open-Meteo has no severe-weather alerts.")
         }
+    }
+}
+
+struct FocusSettings: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(FocusService.self) private var focus
+    @Environment(Launcher.self) private var launcher
+
+    var body: some View {
+        @Bindable var settings = settings
         Section {
             HStack {
                 Text("Focus status")
@@ -618,7 +684,7 @@ struct WeatherFocusSettings: View {
             }
             shortcutPicker("Turn Focus on with", $settings.focusOnShortcut)
             shortcutPicker("Turn Focus off with", $settings.focusOffShortcut)
-            if let error = focus.lastError { Text(error).foregroundStyle(.orange).font(.caption) }
+            if let error = focus.lastError { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.yellow).font(.caption) }
         } header: {
             Text("Focus")
         } footer: {
@@ -638,6 +704,7 @@ struct WeatherFocusSettings: View {
 struct CommunicationSettings: View {
     @Environment(AppSettings.self) private var settings
     @Environment(NotificationMirror.self) private var mirror
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirm = false
 
     var body: some View {
@@ -645,12 +712,14 @@ struct CommunicationSettings: View {
         Section {
             Toggle("Calls & Messages", isOn: Binding(
                 get: { settings.mirrorEnabled },
-                set: { on in if on { confirm = true } else { settings.mirrorEnabled = false } }))
+                set: { on in
+                    if on { confirm = true } else { withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1)) { settings.mirrorEnabled = false } }
+                }))
             if settings.mirrorEnabled {
                 HStack {
                     Label(mirror.trusted ? "Accessibility allowed" : "Accessibility not allowed yet",
                           systemImage: mirror.trusted ? "checkmark.circle.fill" : "exclamationmark.circle")
-                        .foregroundStyle(mirror.trusted ? .green : .orange)
+                        .foregroundStyle(mirror.trusted ? .green : .yellow)
                     Spacer()
                     if !mirror.trusted {
                         Button("Allow…") { mirror.requestAccess() }
@@ -668,7 +737,7 @@ struct CommunicationSettings: View {
         .alert("Allow Calls & Messages?", isPresented: $confirm) {
             Button("Cancel", role: .cancel) {}
             Button("Continue") {
-                settings.mirrorEnabled = true
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1)) { settings.mirrorEnabled = true }
                 mirror.requestAccess()
             }
         } message: {
@@ -706,7 +775,7 @@ struct SpotifySettings: View {
                     Link("Spotify Developer Dashboard", destination: URL(string: "https://developer.spotify.com/dashboard")!)
                 }
             }
-            if let error = queue.signInError { Text(error).foregroundStyle(.orange).font(.caption) }
+            if let error = queue.signInError { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.yellow).font(.caption) }
         } header: {
             Text("Spotify Up Next")
         } footer: {

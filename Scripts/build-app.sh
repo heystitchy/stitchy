@@ -11,6 +11,7 @@
 #   STITCHY_BUILD_VERSION  e.g. 1.3.0-nightly.20261126+abcdef1
 #   STITCHY_BUILD_CHANNEL  development | stable
 #   STITCHY_BUILD_COMMIT   full commit SHA
+#   STITCHY_GITHUB_CLIENT_ID  GitHub OAuth App client ID for Store submissions (public)
 # Note: ad-hoc signatures change on every build, so macOS may ask for
 # Automation / Downloads permissions again after a rebuild.
 set -euo pipefail
@@ -46,6 +47,8 @@ stamp() { /usr/libexec/PlistBuddy -c "Delete :$1" "$PLIST" 2>/dev/null || true; 
 [[ -n "${STITCHY_BUILD_VERSION:-}" ]] && stamp StitchyBuildVersion "$STITCHY_BUILD_VERSION"
 [[ -n "${STITCHY_BUILD_CHANNEL:-}" ]] && stamp StitchyBuildChannel "$STITCHY_BUILD_CHANNEL"
 [[ -n "${STITCHY_BUILD_COMMIT:-}" ]] && stamp StitchyBuildCommit "$STITCHY_BUILD_COMMIT"
+# Public client ID of the GitHub OAuth App used for Store submissions (device flow; no secret).
+[[ -n "${STITCHY_GITHUB_CLIENT_ID:-}" ]] && stamp StitchyGitHubClientID "$STITCHY_GITHUB_CLIENT_ID"
 
 IDENTITY="${STITCHY_SIGN_IDENTITY:--}"
 if [[ "$IDENTITY" == "-" ]]; then

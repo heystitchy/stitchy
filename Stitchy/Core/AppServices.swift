@@ -53,6 +53,7 @@ final class AppServices {
     @ObservationIgnored let extensionData = ExtensionDataService()
     @ObservationIgnored let extensionAutomations = ExtensionAutomationEngine()
     @ObservationIgnored lazy var extensionEditor = ExtensionEditorController(services: self)
+    @ObservationIgnored lazy var store = StoreService(extensions: extensions)
     @ObservationIgnored lazy var floatingPlayer = FloatingPlayerController(services: self)
 
     init() {
