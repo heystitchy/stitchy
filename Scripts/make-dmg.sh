@@ -62,7 +62,7 @@ This build of Stitchy isn't signed with an Apple Developer ID or notarized.
    System Settings > Privacy & Security and click "Open Anyway".
    Or run in Terminal:  xattr -dr com.apple.quarantine /Applications/Stitchy.app
 
-Stitchy is open source: https://github.com/kebabmario/stitchy
+Stitchy is open source: https://github.com/heystitchy/stitchy
 TXT
 fi
 

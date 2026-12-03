@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/kebabmario/stitchy/security/advisories/new
+    url: https://github.com/heystitchy/stitchy/security/advisories/new
     about: Please report security problems privately, not as a public issue (or email security@heystitchy.app).
   - name: Get help
     url: mailto:support@heystitchy.app

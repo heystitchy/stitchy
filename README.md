@@ -37,9 +37,9 @@ Swift 6, SwiftUI and AppKit. No third-party dependencies and no web views.
 
 Needs macOS 14 Sonoma or later on Apple silicon.
 
-- **Stable:** download the DMG from [Releases](https://github.com/kebabmario/stitchy/releases).
+- **Stable:** download the DMG from [Releases](https://github.com/heystitchy/stitchy/releases).
 - **Nightly:** development builds of `main` are attached to runs of the
-  [Nightly workflow](https://github.com/kebabmario/stitchy/actions/workflows/nightly.yml)
+  [Nightly workflow](https://github.com/heystitchy/stitchy/actions/workflows/nightly.yml)
   for 14 days (sign in to GitHub to download).
 
 Builds are **not signed with an Apple Developer ID or notarized**, so macOS blocks
@@ -49,7 +49,7 @@ them the first time: open Stitchy from System Settings â€º Privacy & Security â€
 Or build it yourself (Xcode 26 or matching Command Line Tools):
 
 ```bash
-git clone https://github.com/kebabmario/stitchy.git && cd stitchy
+git clone https://github.com/heystitchy/stitchy.git && cd stitchy
 Scripts/build-app.sh --install
 ```
 
