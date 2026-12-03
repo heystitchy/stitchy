@@ -2,9 +2,16 @@
 
 All notable changes to Stitchy. Dates are in UTC.
 
-## Unreleased
+## 1.3.0 (2026-12-03)
 
 ### Added
+- **Stitchy Store** in Settings › Store: browse, search and install extensions from
+  [heystitchy/stitchy-store](https://github.com/heystitchy/stitchy-store), with update
+  offers. Downloads are checked against the catalog's size, SHA-256 and supported
+  Stitchy versions before import, and arrive switched off. Submit an Extension prepares
+  a pull request (GitHub sign-in needs an OAuth App client ID at build time).
+- **Redesigned Settings:** sidebar with search, grouped panes and spring animations that
+  respect Reduce Motion.
 - **CI/CD:** GitHub Actions for tests and builds on every push and pull request, nightly
   development DMGs as Actions artifacts, and tag-driven releases with DMG, SHA-256 and
   generated notes. Builds are unsigned; Developer ID signing and notarization are ready
