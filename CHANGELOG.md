@@ -2,7 +2,7 @@
 
 All notable changes to Stitchy. Dates are in UTC.
 
-## Unreleased
+## 1.4.0 (2026-12-25)
 
 ### Added
 - Swipe sideways with two fingers to move between the island's pages.
