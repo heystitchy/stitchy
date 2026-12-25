@@ -57,6 +57,9 @@ All notable changes to Stitchy. Dates are in UTC.
 - **Developer** tools are a list instead of a menu.
 - Extensions show a placeholder while loading and offer Try Again when they fail.
 - The small Weather widget no longer cuts off its first and last lines.
+- New app icon: a soft white character shading its eyes on a dark charcoal tile
+  with a navy rim, with an animated SVG version where it looks around and hops. The Christmas and Halloween editions
+  are gone.
 
 ## 1.3.0 (2026-12-03)
 
