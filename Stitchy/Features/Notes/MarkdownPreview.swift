@@ -55,11 +55,17 @@ enum Markdown {
 
 struct MarkdownPreview: View {
     @Binding var text: String
+    /// The first line is a note's title.
+    var titled = false
 
     var body: some View {
         IslandScroll(axis: .vertical) {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(Markdown.parse(text).enumerated()), id: \.offset) { _, block in row(block) }
+                ForEach(Array(Markdown.parse(text).enumerated()), id: \.offset) { i, block in
+                    if titled, i == 0, case .paragraph(let s) = block {
+                        Text(Markdown.inline(s)).font(.system(size: 19, weight: .bold)).padding(.bottom, 1)
+                    } else { row(block) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)

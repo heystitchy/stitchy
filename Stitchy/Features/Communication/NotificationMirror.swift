@@ -14,7 +14,9 @@ import SwiftUI
 ///  - Messages, FaceTime and Phone, unless other apps are allowed,
 ///  - nothing stored: the last few items live in memory only.
 /// Accept/Decline appear only when the banner itself shows those buttons,
-/// and they press the banner's real buttons. No reply is offered.
+/// and they press the banner's real buttons. Replies go through the banner's
+/// own quick-reply action, or for Messages through chat.db + AppleScript
+/// (see MessageReplies.swift). The tree is read off the main thread.
 @MainActor @Observable
 final class NotificationMirror {
     struct Incoming: Identifiable, Equatable {
@@ -27,6 +29,10 @@ final class NotificationMirror {
         let body: String?
         let canAccept: Bool
         let canDecline: Bool
+        /// Sends a typed reply (nil: the app has no quick reply).
+        var replier: (any MessageReplier)? = nil
+        /// Opens the conversation in its app.
+        var opener: (any MessageOpener)? = nil
         static func == (a: Incoming, b: Incoming) -> Bool { a.id == b.id }
     }
 
@@ -35,6 +41,13 @@ final class NotificationMirror {
     private(set) var callStarted: Date?
     private(set) var trusted = AXIsProcessTrusted()
     private(set) var isRunning = false
+    /// Messages come from chat.db instead of banners (Full Disk Access granted and allowed).
+    private(set) var readsMessagesDatabase = false
+    /// Reply sending state per item, for the UI.
+    enum ReplyState: Equatable { case sending, sent, failed }
+    private(set) var replyStates: [UUID: ReplyState] = [:]
+    @ObservationIgnored private let messagesDB = MessagesDatabaseWatcher()
+    @ObservationIgnored private var seenBanners: [String] = []
     @ObservationIgnored var onIncoming: ((Incoming) -> Void)?
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private var observer: AXObserver?
@@ -63,12 +76,55 @@ final class NotificationMirror {
         let app = AXUIElementCreateApplication(nc.processIdentifier)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         AXObserverAddNotification(obs, app, kAXWindowCreatedNotification as CFString, refcon)
+        // Newer macOS reuses one window and swaps banners inside it.
+        AXObserverAddNotification(obs, app, kAXLayoutChangedNotification as CFString, refcon)
+        ncPID = nc.processIdentifier
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
         isRunning = true
     }
 
+    @ObservationIgnored private var ncPID: pid_t = 0
+
+    /// Reads Messages straight from its database (needs Full Disk Access). Off: banners only.
+    func setMessagesDatabase(_ on: Bool) {
+        messagesDB.stop()
+        readsMessagesDatabase = false
+        guard on else { return }
+        messagesDB.onRows = { [weak self] rows in
+            Task { @MainActor in for row in rows { self?.ingest(row) } }
+        }
+        readsMessagesDatabase = messagesDB.start()
+    }
+
+    private func ingest(_ row: MessagesDatabaseWatcher.Row) {
+        let title = row.chatName ?? row.sender
+        let body = row.isGroup ? "\(row.sender): \(row.text)" : row.text
+        let item = Incoming(kind: .message, app: "Messages", title: title,
+                            body: settings.mirrorHidePreviews ? nil : body, canAccept: false, canDecline: false,
+                            replier: MessagesChatReplier(chatGUID: row.chatGUID),
+                            opener: MessagesChatOpener(handle: row.isGroup ? nil : row.sender))
+        insert(item)
+    }
+
+    /// Sends `text` as a reply to `item`.
+    func reply(_ item: Incoming, text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let replier = item.replier, !text.isEmpty else { return }
+        replyStates[item.id] = .sending
+        Task {
+            let ok = await replier.send(text)
+            replyStates[item.id] = ok ? .sent : .failed
+        }
+    }
+
+    func open(_ item: Incoming) {
+        guard let opener = item.opener else { return }
+        Task { _ = await opener.open() }
+    }
+
     func stop() {
+        setMessagesDatabase(false)
         if let observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode) }
         observer = nil
         isRunning = false
@@ -92,60 +148,77 @@ final class NotificationMirror {
     }
 
     fileprivate func bannerAppeared(_ window: AXUIElement) {
-        // Banner text is filled in just after the window appears.
+        // Banner text is filled in just after the window appears. The tree is read off the main thread.
         let box = UncheckedBox(window)
-        Task { [weak self] in
+        Task.detached(priority: .utility) { [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
-            self?.read(box.value)
+            let banner = UncheckedBox(Self.extract(box.value))
+            await self?.read(banner.value, root: box)
         }
     }
 
-    private func read(_ window: AXUIElement) {
-        let banner = Self.extract(window)
+    private func read(_ banner: Banner, root: UncheckedBox<AXUIElement>) {
         guard let parsed = Self.classify(texts: banner.texts, buttonTitles: banner.buttons.map(\.0)) else { return }
         let allowed = parsed.kind != .other || settings.mirrorOtherApps
         guard allowed else { return }
-        let item = Incoming(kind: parsed.kind, app: parsed.app, title: parsed.title,
+        // chat.db already delivers Messages, with the exact chat to reply to.
+        if readsMessagesDatabase, parsed.app == "Messages", parsed.kind == .message { return }
+        // Layout changes re-announce the same banner; show each once.
+        let key = "\(parsed.app)|\(parsed.title)|\(parsed.body ?? "")"
+        guard !seenBanners.contains(key) else { return }
+        seenBanners.append(key)
+        if seenBanners.count > 50 { seenBanners.removeFirst(seenBanners.count - 50) }
+        var item = Incoming(kind: parsed.kind, app: parsed.app, title: parsed.title,
                             body: settings.mirrorHidePreviews ? nil : parsed.body,
                             canAccept: parsed.kind == .call && banner.buttons.contains { Self.isAccept($0.0) },
                             canDecline: parsed.kind == .call && banner.buttons.contains { Self.isDecline($0.0) })
+        if parsed.kind != .call {
+            if let reply = banner.reply { item.replier = BannerReplier(element: UncheckedBox(reply.0), action: reply.1, notificationCenterPID: ncPID) }
+            item.opener = BannerOpener(element: banner.press.map(UncheckedBox.init) ?? root)
+        }
         buttons[item.id] = (banner.buttons.first { Self.isAccept($0.0) }?.1, banner.buttons.first { Self.isDecline($0.0) }?.1)
+        insert(item)
+    }
+
+    private func insert(_ item: Incoming) {
         recent.insert(item, at: 0)
         if recent.count > 10 {
-            for old in recent.dropFirst(10) { buttons[old.id] = nil }
+            for old in recent.dropFirst(10) { buttons[old.id] = nil; replyStates[old.id] = nil }
             recent.removeLast(recent.count - 10)
         }
-        islandLog.info("mirror banner kind=\(String(describing: parsed.kind), privacy: .public) app=\(parsed.app, privacy: .public)")
+        islandLog.info("mirror banner kind=\(String(describing: item.kind), privacy: .public) app=\(item.app, privacy: .public)")
         onIncoming?(item)
     }
 
     // MARK: Accessibility tree reading (bounded)
 
-    private static func attribute<T>(_ e: AXUIElement, _ name: String) -> T? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success else { return nil }
-        return value as? T
-    }
-
-    /// Visible strings and buttons of a banner, depth- and size-limited.
-    static func extract(_ root: AXUIElement) -> (texts: [String], buttons: [(String, AXUIElement)]) {
+    /// What a banner holds: its text, its buttons, its hidden quick-reply action, and the element to press to open it.
+    struct Banner {
         var texts: [String] = []
         var buttons: [(String, AXUIElement)] = []
-        var stack: [(AXUIElement, Int)] = [(root, 0)]
-        var visited = 0
-        while let (e, depth) = stack.popLast(), visited < 80 {
-            visited += 1
-            let role: String? = attribute(e, kAXRoleAttribute)
-            if role == kAXStaticTextRole, let v: String = attribute(e, kAXValueAttribute), !v.isEmpty { texts.append(v) }
+        var reply: (AXUIElement, String)?
+        var press: AXUIElement?
+    }
+
+    /// Reads a banner, depth- and size-limited. Any thread.
+    nonisolated static func extract(_ root: AXUIElement) -> Banner {
+        var banner = Banner()
+        AX.walk(root, maxDepth: 10, maxNodes: 80) { e, depth in
+            let role: String? = AX.attribute(e, kAXRoleAttribute)
+            if role == kAXStaticTextRole, let v: String = AX.attribute(e, kAXValueAttribute), !v.isEmpty { banner.texts.append(v) }
             if role == kAXButtonRole {
-                let title: String = attribute(e, kAXTitleAttribute) ?? attribute(e, kAXDescriptionAttribute) ?? ""
-                if !title.isEmpty { buttons.append((title, e)) }
+                let title: String = AX.attribute(e, kAXTitleAttribute) ?? AX.attribute(e, kAXDescriptionAttribute) ?? ""
+                if !title.isEmpty { banner.buttons.append((title, e)) }
             }
-            if depth < 10, let children: [AXUIElement] = attribute(e, kAXChildrenAttribute) {
-                for child in children.reversed() { stack.append((child, depth + 1)) }
+            let actions = AX.actions(e)
+            // Quick reply is a named custom action, e.g. "Name:Reply\nTarget:…" or AXNotificationCenterReplyAction.
+            if banner.reply == nil, let reply = actions.first(where: { $0.localizedCaseInsensitiveContains("reply") }) {
+                banner.reply = (e, reply)
             }
+            if banner.press == nil, depth > 0, role != kAXButtonRole, actions.contains(kAXPressAction) { banner.press = e }
+            return false
         }
-        return (texts, buttons)
+        return banner
     }
 
     nonisolated static func isAccept(_ t: String) -> Bool { ["accept", "answer"].contains { t.lowercased().contains($0) } }

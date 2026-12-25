@@ -15,7 +15,10 @@ final class FocusService {
     enum Access: Equatable { case unknown, authorized, denied, unavailable }
 
     private(set) var access: Access = .unknown
-    private(set) var isFocused: Bool?
+    private(set) var isFocused: Bool? {
+        didSet { if let on = isFocused, let was = oldValue, on != was { onChange?(on) } }
+    }
+    @ObservationIgnored var onChange: ((Bool) -> Void)?
     private(set) var lastError: String?
     @ObservationIgnored private let settings: AppSettings
 

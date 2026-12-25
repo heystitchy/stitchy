@@ -341,7 +341,7 @@ struct AppleScriptRunnerTests {
         #expect(p(#"{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{}"}}"#, .codex)?.event == .tool("Running a command"))
         #expect(p(#"{"type":"event_msg","payload":{"type":"task_complete"}}"#, .codex)?.event == .finished)
         #expect(p(#"{"type":"turn_context","payload":{"cwd":"/x/repo"}}"#, .codex)?.cwd == "/x/repo")
-        #expect(AgentActivityMonitor.describeClaude("mcp__github__create_issue", [:]) == "Using create issue")
+        #expect(AgentActivityMonitor.describe("mcp__github__create_issue", [:]) == "Using create issue")
     }
 }
 
@@ -653,7 +653,7 @@ private extension NSColor {
         #expect(f.midX == screen.midX)
         // Bottom edge (AppKit y-up) is 95% down from the top, like Apple's full-screen art layout.
         #expect(abs((screen.maxY - f.minY) - 900 * 0.95) < 0.5)
-        #expect(f.width <= 660 && f.height == 290)
+        #expect(f.width <= 660 && f.height == 420)   // room above the player for timer pills
     }
 }
 
@@ -674,5 +674,216 @@ private extension NSColor {
         #expect(!tall.fills && tall.size.height == 900)
         let video = ArtPlacement.place(CGSize(width: 1920, height: 1080), in: screen)  // 16:9 crops ~10%
         #expect(video.fills)
+    }
+}
+
+@Suite struct HeadphoneBatteryTests {
+    @Test func warnsOnlyWhenCrossingLowLevels() {
+        #expect(BluetoothMonitor.crossedLow(from: 21, to: 20))
+        #expect(BluetoothMonitor.crossedLow(from: 15, to: 10))
+        #expect(BluetoothMonitor.crossedLow(from: 40, to: 9))
+        #expect(!BluetoothMonitor.crossedLow(from: 20, to: 19))   // already warned at 20
+        #expect(!BluetoothMonitor.crossedLow(from: 50, to: 45))
+        #expect(!BluetoothMonitor.crossedLow(from: 10, to: 30))   // charging up
+    }
+}
+
+@Suite struct ArtistInfoTests {
+    @Test func parsesITunesSongsAndAlbums() {
+        let json = """
+        {"results":[
+          {"trackName":"Prom Queen","collectionName":"Prom Queen - Single","artistName":"Beach Bunny","artworkUrl100":"https://x/100x100bb.jpg"},
+          {"trackName":"Prom Queen","collectionName":"Other","artistName":"Beach Bunny"},
+          {"trackName":"Cover","collectionName":"Covers","artistName":"Someone Else"}]}
+        """.data(using: .utf8)!
+        let songs = ArtistInfo.parseSongs(json, artist: "Beach Bunny")
+        #expect(songs.count == 1)   // duplicates and other artists dropped
+        #expect(songs.first?.artwork?.absoluteString == "https://x/300x300bb.jpg")
+        #expect(ArtistInfo.parseAlbums(json, artist: "Beach Bunny").map(\.title) == ["Prom Queen - Single", "Other"])
+    }
+
+    @Test func skipsDisambiguationPages() {
+        let page = #"{"type":"disambiguation","extract":"Drake may refer to:"}"#.data(using: .utf8)!
+        #expect(ArtistInfo.parseSummary(page) == nil)
+        let real = #"{"type":"standard","extract":"Beach Bunny is a band.","thumbnail":{"source":"https://img/x.jpg"}}"#.data(using: .utf8)!
+        #expect(ArtistInfo.parseSummary(real)?.bio == "Beach Bunny is a band.")
+        #expect(ArtistInfo.parseSearchTitle(#"{"query":{"search":[{"title":"Beach Bunny"}]}}"#.data(using: .utf8)!) == "Beach Bunny")
+    }
+}
+
+@Suite struct AsarArchiveTests {
+    /// Builds a minimal asar: 16-byte header, the JSON index, then the file bytes.
+    @Test func readsOneFileByFolderAndPrefix() throws {
+        let payload = Data("PETDATA".utf8)
+        let index = #"{"files":{"webview":{"files":{"assets":{"files":{"other.txt":{"size":3,"offset":"0"},"codex-spritesheet-v6.abc.webp":{"size":7,"offset":"3"}}}}}}}"#
+        let json = Data(index.utf8)
+        func le(_ v: Int) -> Data { Data([UInt8(v & 0xff), UInt8(v >> 8 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 24 & 0xff)]) }
+        let padded = (json.count + 3) / 4 * 4
+        var file = le(4) + le(padded + 8) + le(padded + 4) + le(json.count) + json + Data(count: padded - json.count)
+        file += Data("abc".utf8) + payload
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("test-\(UUID()).asar")
+        try file.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(AsarArchive.file(in: url, folder: ["webview", "assets"], prefix: "codex-spritesheet") == payload)
+        #expect(AsarArchive.file(in: url, folder: ["webview", "missing"], prefix: "codex") == nil)
+    }
+}
+
+@MainActor @Suite("Pages and motion")
+struct PageMotionTests {
+    @Test("A swipe needs distance or a flick, and never goes against the fingers")
+    func swipeStep() {
+        #expect(PageSwipe.step(-80, lastDelta: 0) == 1)
+        #expect(PageSwipe.step(80, lastDelta: 0) == -1)
+        #expect(PageSwipe.step(-30, lastDelta: 0) == 0)
+        #expect(PageSwipe.step(-30, lastDelta: -10) == 1)     // a short flick
+        #expect(PageSwipe.step(-80, lastDelta: 30) == 0)      // pulled back before letting go
+        #expect(abs(PageSwipe.offset(-500, canMove: false)) < 36)
+        #expect(abs(PageSwipe.offset(-40, canMove: true)) > abs(PageSwipe.offset(-40, canMove: false)))
+    }
+
+    @Test("Swiping moves to the page beside this one and stops at both ends")
+    func swipePages() {
+        let model = AppServices().island
+        model.pageOrder = { [.home, .music, .timer] }
+        model.select(.home, animated: false)
+        model.swipePage(total: 100, lastDelta: 0, ended: true)
+        #expect(model.tab == .home)
+        model.swipePage(total: -100, lastDelta: 0, ended: false)
+        #expect(model.pageDrag < 0)
+        model.swipePage(total: -100, lastDelta: 0, ended: true)
+        #expect(model.tab == .music && model.pageDrag == 0 && model.pageDirection == 1)
+        model.swipePage(total: -100, lastDelta: 0, ended: true)
+        model.swipePage(total: -100, lastDelta: 0, ended: true)
+        #expect(model.tab == .timer)
+        model.swipePage(total: 100, lastDelta: 0, ended: true)
+        #expect(model.tab == .music && model.pageDirection == -1)
+    }
+
+    @Test("Clipboard entries are filed by what they are")
+    func clipKinds() {
+        func kind(_ s: String) -> ClipboardHistory.Entry.Kind { ClipboardHistory.Entry(content: .text(s), sourceApp: nil).kind }
+        #expect(kind("https://apple.com") == .link)
+        #expect(kind("#176BFF") == .color)
+        #expect(kind("let a = b();\nreturn a;") == .code)
+        #expect(kind("buy milk") == .text)
+        #expect(ClipboardHistory.Entry(content: .files([URL(fileURLWithPath: "/etc/hosts")]), sourceApp: nil).kind == .file)
+    }
+
+    @Test("Lap times come from the running totals")
+    func laps() {
+        #expect(StopwatchView.splits([30, 18, 10]) == [12, 8, 10])
+        #expect(StopwatchView.splits([]).isEmpty)
+    }
+
+    @Test("Every weather code has a sky")
+    func skies() {
+        #expect(SkyView.scene(0, isDay: true) == .sun)
+        #expect(SkyView.scene(1, isDay: false) == .stars)
+        #expect(SkyView.scene(65, isDay: true) == .rain)
+        #expect(SkyView.scene(86, isDay: true) == .snow)
+        #expect(SkyView.scene(95, isDay: true) == .storm)
+        #expect(SkyView.scene(3, isDay: true) == .clouds)
+    }
+}
+
+@MainActor @Suite("Focus page")
+struct FocusPageTests {
+    @Test("The timeline follows the session through a cycle")
+    func steps() {
+        #expect(Pomodoro.cycle(sessions: 2) == [.focus, .shortBreak, .focus, .longBreak])
+        let p = Pomodoro(settings: nil, notifier: nil), steps = Pomodoro.cycle(sessions: 4)
+        for expected in 0..<8 {
+            #expect(p.step == expected && steps[expected] == p.phase)
+            p.advance()
+        }
+        #expect(p.step == 0)
+        p.skip()
+        #expect(p.step == 1)   // skipped, not counted
+        p.skip()
+        #expect(p.step == 0)
+    }
+
+    @Test("The week adds up focus only, today last")
+    func week() {
+        let p = Pomodoro(settings: nil, notifier: nil), now = Date()
+        func session(_ phase: Pomodoro.Phase, _ day: Int) -> Pomodoro.Session {
+            .init(phase: phase, minutes: 25, completedAt: Calendar.current.date(byAdding: .day, value: -day, to: now)!)
+        }
+        p.loadPreview([session(.focus, 0), session(.focus, 0), session(.shortBreak, 0), session(.focus, 6), session(.focus, 7)], cycleCount: 0)
+        #expect(p.week(ending: now).map(\.minutes) == [25, 0, 0, 0, 0, 0, 50])
+    }
+}
+
+@Suite struct FloatingPlayerLayoutTests {
+    let screen = CGRect(x: 0, y: 0, width: 1400, height: 900)
+
+    /// Every shape fits the one window with room for its shadow, and the held edges don't move.
+    @Test func unfoldsInsideOneWindow() {
+        typealias L = FloatingPlayerLayout
+        let room = CGRect(origin: .zero, size: L.window).insetBy(dx: L.margin, dy: L.margin)
+        for right in [true, false] {
+            for top in [true, false] {
+                let mini = L.card(large: false, drawer: false, right: right, top: top)
+                let big = L.card(large: true, drawer: false, right: right, top: top)
+                let wide = L.card(large: true, drawer: true, right: right, top: top)
+                #expect([mini, big, wide].allSatisfy(room.contains))
+                #expect(top ? big.maxY == mini.maxY : big.minY == mini.minY)
+                #expect(right ? wide.maxX == big.maxX : wide.minX == big.minX)
+                #expect(wide.minY == big.minY && wide.width == big.width + L.drawer)
+            }
+        }
+        #expect(L.card(large: false, drawer: false, right: true, top: true) == L.card(large: false, drawer: false, right: false, top: false))
+    }
+
+    @Test func staysOnScreen() {
+        let edge = CGRect(origin: CGPoint(x: -40, y: 880), size: FloatingPlayerLayout.player)
+        let move = FloatingPlayerLayout.nudge(edge, into: screen)
+        #expect(screen.contains(edge.offsetBy(dx: move.width, dy: move.height)))
+        #expect(FloatingPlayerLayout.nudge(CGRect(x: 10, y: 10, width: 100, height: 100), into: screen) == .zero)
+    }
+}
+
+@Suite struct WidgetEditorTests {
+    @Test func dropGoesBesideTheWidgetUnderIt() {
+        // Medium at columns 0-1, Small at column 2.
+        let sizes: [WidgetSize] = [.medium, .small]
+        func slot(_ x: Double, _ y: Double) -> Int { HomeWidget.slot(at: CGPoint(x: x, y: y), among: sizes, columns: 5) }
+        #expect(slot(0.5, 0.5) == 0)
+        #expect(slot(1.5, 0.5) == 1)
+        #expect(slot(2.8, 0.5) == 2)
+        #expect(slot(4.5, 1.5) == 2)   // empty cell: last
+    }
+
+    @Test func savedOrderKeepsWidgetsWithNoRoom() {
+        // "x" is saved but not on the board.
+        #expect(HomeWidget.saved(["a", "x", "b"], placing: "n", in: ["a", "n", "b"]) == ["a", "n", "x", "b"])
+        #expect(HomeWidget.saved(["a", "x", "b"], placing: "b", in: ["b", "a"]) == ["b", "a", "x"])
+        #expect(HomeWidget.saved(["a", "b"], placing: "a", in: ["b", "a"]) == ["b", "a"])
+    }
+
+    @Test func emptyCellsSkipCoveredOnes() {
+        let free = HomeWidget.emptyCells([.large, .mini], columns: 3, rows: 2)
+        #expect(free.map { [$0.column, $0.row] } == [[2, 1]])
+        #expect(HomeWidget.emptyCells([], columns: 5, rows: 2).count == 10)
+    }
+
+    @MainActor @Test func aFullBoardStaysAsItIs() {
+        let w = HomeWidget.builtIn
+        let full = (0..<WidgetBoard.columns).map { (widget: w[$0], size: WidgetSize.small) }
+            + (0..<WidgetBoard.columns * (WidgetBoard.rows - 1)).map { (widget: w[$0 + 5], size: WidgetSize.small) }
+        #expect(WidgetBoard.arrange(full, w[30], .small, at: 0).map(\.widget.id) == full.map(\.widget.id))
+        // Dropped on a widget of a full board, it takes that widget's place and size.
+        let swapped = WidgetBoard.arrange(full, w[30], .large, at: 3, over: 2)
+        #expect(swapped[2].widget.id == w[30].id && swapped[2].size == .small && swapped.count == full.count)
+        #expect(WidgetBoard.arrange(full, full[0].widget, .small, at: 1).map(\.widget.id).prefix(2) == [w[1].id, w[0].id])
+    }
+
+    @Test func editorFitsTheWindow() {
+        var g = IslandGeometry(notchWidth: 200, notchHeight: 38, expandedWidth: 460)
+        g.editingHome = true
+        #expect(g.expandedHeight(for: .home) < IslandGeometry.panel.height)
+        #expect(abs(g.homeBoardInner * g.editorScale - (g.contentWidth(for: .home) - 2 * IslandGeometry.pagePadding)) < 0.01)
+        #expect(g.editorScale < 1)
     }
 }

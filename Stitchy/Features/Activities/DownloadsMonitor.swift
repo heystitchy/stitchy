@@ -2,6 +2,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Watches ~/Downloads for in-progress downloads.
 ///
@@ -157,11 +158,21 @@ final class DownloadsMonitor {
         downloads[index].finishedAt = Date()
         downloads[index].fraction = finalURL == nil ? downloads[index].fraction : 1
         if let finalURL {
+            // The file itself on the card: its thumbnail, name, size and folder, with a check.
+            let detail = Self.completionDetail(finalURL).components(separatedBy: " · ").dropFirst().joined(separator: " · ")
             onEvent?(ActivityEvent(
-                symbol: "checkmark.circle.fill", tint: .green, title: "Download Complete",
-                detail: Self.completionDetail(finalURL), tab: .activity
+                symbol: "checkmark.circle.fill", tint: .green, title: finalURL.lastPathComponent,
+                detail: detail, trailingSymbol: "checkmark.circle", artwork: Self.thumbnail(finalURL), tab: .activity
             ))
         }
+    }
+
+    /// A picture's own pixels for images (small files only), else the file's Finder icon.
+    static func thumbnail(_ url: URL) -> NSImage {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? .max
+        if size < 25_000_000, let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image),
+           let image = NSImage(contentsOf: url) { return image }
+        return NSWorkspace.shared.icon(forFile: url.path)
     }
 
     /// "Report.pdf · 2.4 MB · Downloads": the file, its size and where it went.

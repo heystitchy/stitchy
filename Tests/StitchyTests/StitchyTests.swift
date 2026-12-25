@@ -102,7 +102,7 @@ struct DownloadsMonitorTests {
         try FileManager.default.moveItem(at: partial, to: dir.appendingPathComponent("report.pdf"))
         try await Task.sleep(for: .milliseconds(400))
         #expect(monitor.active.isEmpty)
-        #expect(events == ["Download Complete"])
+        #expect(events == ["report.pdf"])
     }
 
     @Test func publishedProgressIsShown() async throws {

@@ -51,6 +51,8 @@ final class AppleNotesService {
     private(set) var saveState: SaveState = .idle
     var selectedID: String?
     var isComposing = false
+    /// The unsaved new note, kept when the island closes.
+    var composeDraft = ""
 
     enum SaveState: Equatable { case idle, saving, saved(Date), conflict, failed(String) }
 
@@ -121,8 +123,9 @@ final class AppleNotesService {
 
     /// Replaces the selected note's body. Refuses if the note changed in
     /// Apple Notes since it was loaded, instead of overwriting it.
-    func save(text: String) async {
-        guard let current = detail, current.readOnlyReason == nil, text != current.text else { return }
+    /// `note` is the one the text was typed in, which may no longer be the one on show.
+    func save(text: String, to note: Detail? = nil) async {
+        guard let current = note?.id == detail?.id ? detail : note, current.readOnlyReason == nil, text != current.text else { return }
         saveState = .saving
         let check = await AppleScriptRunner.run(Self.modifiedScript(current.id)) { $0.dateValue }
         if case .success(let modified?) = check, modified.timeIntervalSince(current.modified) > 1 {
@@ -134,8 +137,10 @@ final class AppleNotesService {
         switch result {
         case .success(let modified):
             let date = modified ?? Date()
-            detail?.text = text
-            detail?.modified = date
+            if detail?.id == current.id {
+                detail?.text = text
+                detail?.modified = date
+            }
             if let i = notes.firstIndex(where: { $0.id == current.id }) {
                 notes[i].modified = date
                 notes[i].name = Self.title(of: text)
@@ -157,6 +162,7 @@ final class AppleNotesService {
         case .success(let id?):
             saveState = .saved(Date())
             isComposing = false
+            composeDraft = ""
             await refresh(force: true)
             await select(id)
             return id

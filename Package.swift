@@ -12,7 +12,9 @@ let package = Package(
             name: "Stitchy",
             path: "Stitchy",
             exclude: ["Resources"],
-            swiftSettings: [.swiftLanguageMode(.v6)]
+            swiftSettings: [.swiftLanguageMode(.v6)],
+            // DisplayServices (private) for reading screen brightness; the SDK ships its stub.
+            linkerSettings: [.unsafeFlags(["-F/System/Library/PrivateFrameworks", "-framework", "DisplayServices"])]
         ),
         .testTarget(
             name: "StitchyTests",

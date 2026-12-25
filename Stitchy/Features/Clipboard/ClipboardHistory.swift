@@ -28,6 +28,8 @@ final class ClipboardHistory {
         let content: Content
         let sourceApp: String?
         var pinned = false
+        /// The app it was copied in, for its icon.
+        var bundleID: String?
 
         /// Recognised kinds of text that get a one-tap action.
         enum Smart: Equatable { case link(URL), color(NSColor), email(String) }
@@ -41,6 +43,64 @@ final class ClipboardHistory {
             if t.range(of: #"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$"#, options: .regularExpression) != nil { return .email(t) }
             if !t.contains(" "), let url = URL(string: t), let scheme = url.scheme, ["http", "https"].contains(scheme), url.host != nil { return .link(url) }
             return nil
+        }
+
+        /// Other ways to copy this entry: a color's formats, or the text tidied up.
+        var forms: [(title: String, text: String)] {
+            guard case .text(let raw) = content else { return [] }
+            if case .color = smart {
+                guard case .text(let all) = DevTool.color.run(raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { return [] }
+                return all.split(separator: "\n").map { line in
+                    (String(line.prefix(3)), String(line.dropFirst(5)))
+                }
+            }
+            guard !isLink else { return [] }
+            let oneLine = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return [("UPPERCASE", raw.uppercased()), ("lowercase", raw.lowercased()), ("Title Case", raw.capitalized), ("One Line", oneLine)]
+                .filter { $0.1 != raw }
+        }
+        private var isLink: Bool { if case .link = smart { true } else { false } }
+
+        /// "14 words", "1200 × 800", "3 files".
+        var measure: String {
+            switch content {
+            case .text(let s):
+                if smart != nil { return kind == .color ? "Color" : kind == .link ? "Link" : "Email" }
+                let lines = s.split(separator: "\n").count
+                if isCode { return lines == 1 ? "1 line" : "\(lines) lines" }
+                let words = s.split(whereSeparator: \.isWhitespace).count
+                return words == 1 ? "1 word" : "\(words) words"
+            case .files(let urls): return urls.count == 1 ? "1 file" : "\(urls.count) files"
+            case .image(let image):
+                let rep = image.representations.first
+                return "\(rep?.pixelsWide ?? Int(image.size.width)) × \(rep?.pixelsHigh ?? Int(image.size.height))"
+            }
+        }
+
+        /// What the entry is, for the filters above the history.
+        enum Kind: CaseIterable {
+            case text, link, code, image, color, file
+            var title: String {
+                switch self { case .text: "Text"; case .link: "Links"; case .code: "Code"; case .image: "Images"; case .color: "Colours"; case .file: "Files" }
+            }
+            var symbol: String {
+                switch self {
+                case .text: "text.alignleft"; case .link: "link"; case .code: "chevron.left.forwardslash.chevron.right"
+                case .image: "photo"; case .color: "paintpalette"; case .file: "doc"
+                }
+            }
+        }
+        var kind: Kind {
+            switch content {
+            case .image: return .image
+            case .files: return .file
+            case .text:
+                switch smart {
+                case .link: return .link
+                case .color: return .color
+                default: return isCode ? .code : .text
+                }
+            }
         }
 
         var preview: String {
@@ -125,7 +185,7 @@ final class ClipboardHistory {
         } else {
             return
         }
-        record(Entry(content: content, sourceApp: frontmost?.localizedName))
+        record(Entry(content: content, sourceApp: frontmost?.localizedName, bundleID: frontmost?.bundleIdentifier))
     }
 
     /// Adds an entry, moving an identical earlier copy to the top. Exposed for tests.
@@ -173,6 +233,13 @@ final class ClipboardHistory {
         ownWriteChange = pasteboard.changeCount
         entries.removeAll { $0.id == entry.id }
         entries.insert(entry, at: 0)
+    }
+
+    /// Copies one of the entry's `forms`; the entry itself stays as it was.
+    func copy(text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        ownWriteChange = NSPasteboard.general.changeCount
     }
 
     func delete(_ entry: Entry) { entries.removeAll { $0.id == entry.id } }

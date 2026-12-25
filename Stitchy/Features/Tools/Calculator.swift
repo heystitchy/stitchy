@@ -24,6 +24,13 @@ struct Calculator {
         return s
     }
 
+    /// The one bracket key: closes what is open after a number, otherwise opens a new one.
+    static func bracket(after expression: String) -> String {
+        let open = expression.filter { $0 == "(" }.count - expression.filter { $0 == ")" }.count
+        guard open > 0, let last = expression.last, last.isNumber || ")πe!%".contains(last) else { return "(" }
+        return ")"
+    }
+
     enum Token: Equatable { case number(Double), ident(String), op(Character), lparen, rparen }
 
     static func tokenize(_ input: String) throws -> [Token] {

@@ -36,7 +36,7 @@ final class QueueService {
 
     func refresh(player: NowPlayingService.Player?, shuffle: Bool?) async {
         guard let player else { items = []; state = .idle; return }
-        state = .loading
+        if state != .loaded { state = .loading }   // a queue already on screen stays there until the new one arrives
         switch player {
         case .music:
             let r = await AppleScriptRunner.run(Self.musicScript) { d -> [[String]]? in

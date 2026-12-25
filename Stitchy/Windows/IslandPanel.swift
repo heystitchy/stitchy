@@ -35,6 +35,11 @@ final class IslandPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { allowsKey }
+    /// Liquid Glass draws flat in a window that looks inactive. The island never takes focus when
+    /// opened by hover, so it always reports an active appearance: the glass is live from the first frame.
+    /// (AppKit's appearance hook; focus itself is unchanged.)
+    @objc func _hasActiveAppearance() -> Bool { true }
+    @objc func _hasActiveAppearanceIgnoringKeyFocus() -> Bool { true }
     override var canBecomeMain: Bool { false }
 
     /// Borderless windows may sit over the menu bar; don't let AppKit push us down.

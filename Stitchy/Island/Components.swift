@@ -73,14 +73,22 @@ struct IconButton: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Widgets draw their buttons as bare symbols (a circle shows only on hover).
+    @Entry var bareControls = false
+}
+
 struct CircleBackground: ViewModifier {
     var filled: Bool
     var tint: Color
     var hovering: Bool
+    @Environment(\.bareControls) private var bare
 
     func body(content: Content) -> some View {
         if filled {
             content.background(Circle().fill(tint))
+        } else if bare {
+            content.background(Circle().fill(.white.opacity(hovering ? 0.12 : 0)))
         } else if #available(macOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: Circle())
         } else {
@@ -126,7 +134,10 @@ struct PlainHitStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(4).contentShape(Rectangle()).padding(-4)
-            .opacity(configuration.isPressed ? 0.65 : 1)
+            // A small springy squeeze on press, like a key going down.
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
 
@@ -204,8 +215,41 @@ struct Tile<Content: View>: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.06), lineWidth: 0.5))
+            .modifier(GlassPanel(radius: 20))
+    }
+}
+
+/// The bright rim light glass catches: strongest at the top-left, a faint bounce at the bottom-right.
+struct SpecularRim<S: InsettableShape>: View {
+    let shape: S
+    var body: some View {
+        shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.42), location: 0),
+                                                  .init(color: .white.opacity(0.06), location: 0.35),
+                                                  .init(color: .white.opacity(0.02), location: 0.7),
+                                                  .init(color: .white.opacity(0.16), location: 1)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
+            .blendMode(.plusLighter)
+            .allowsHitTesting(false)
+    }
+}
+
+/// A panel of real Liquid Glass (macOS 26): it refracts and tints with whatever is behind the
+/// island and catches light along its edge. Earlier systems and snapshots get a drawn stand-in:
+/// a faint top-lit fill with an edge brighter along the top.
+struct GlassPanel: ViewModifier {
+    var radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if #available(macOS 26.0, *), !SnapshotRenderer.isRendering {
+            content.glassEffect(.regular.tint(.white.opacity(0.03)), in: shape)
+                .overlay(SpecularRim(shape: shape))
+        } else {
+            content
+                .background(shape.fill(LinearGradient(colors: [.white.opacity(0.09), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
+                .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04), .white.opacity(0.07)],
+                                                           startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
+        }
     }
 }
 
@@ -293,10 +337,15 @@ extension Date {
     /// Fixed start for periodic TimelineViews. Using `.now` re-anchors the
     /// schedule on every render, which makes it tick every frame.
     static let timelineAnchor = Date(timeIntervalSinceReferenceDate: 0)
+
+    /// "now", "5m ago", "2h ago" (the plain relative style says "in 0s" for something that just happened).
+    var ago: String { timeIntervalSinceNow > -10 ? "now" : formatted(.relative(presentation: .numeric, unitsStyle: .narrow)) }
 }
 
 extension Color {
-    /// Stitchy's one accent colour (brand electric blue #176BFF), used for anything decorative.
+    /// Stitchy's one accent: white, so the island stays neutral. Labels on top of it are black.
+    static let accent = Color.white
+    /// The blue people can pick for the island or a widget.
     static let accentBlue = Color(red: 0x17 / 255, green: 0x6B / 255, blue: 1)
     /// Apple Clock's orange, for timers and the stopwatch.
     static let clockOrange = Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255)
@@ -315,7 +364,9 @@ struct IslandScroll<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        if SnapshotRenderer.isRendering {
+        if SnapshotRenderer.isRendering, axis == .horizontal {
+            Color.clear.overlay(alignment: .topLeading) { content.fixedSize(horizontal: true, vertical: false) }.clipped()
+        } else if SnapshotRenderer.isRendering {
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
         } else {
             ScrollView(axis, showsIndicators: false) { content }
@@ -354,8 +405,7 @@ struct Well: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(RoundedRectangle(cornerRadius: DS.wellRadius, style: .continuous).fill(.white.opacity(0.055)))
-            .overlay(RoundedRectangle(cornerRadius: DS.wellRadius, style: .continuous).strokeBorder(.white.opacity(0.07), lineWidth: 0.5))
+            .modifier(GlassPanel(radius: DS.wellRadius))
     }
 }
 
@@ -505,4 +555,102 @@ struct SymbolIcon: View {
         image?.isTemplate = true
         return image
     }()
+}
+
+/// Pages or filters as a row of icons; the chosen one opens up to show its name.
+struct IconTabs<T: Hashable>: View {
+    struct Tab { let value: T; let title: String; let symbol: String; var tint: Color = .white }
+    let tabs: [Tab]
+    @Binding var selection: T
+    var height: CGFloat = 28
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(tabs, id: \.value) { tab in
+                let on = tab.value == selection
+                Button { withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { selection = tab.value } } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: tab.symbol).font(.system(size: height * 0.41, weight: .semibold))
+                            .foregroundStyle(on ? tab.tint : .white.opacity(0.55))
+                        if on {
+                            Text(tab.title).font(.system(size: height * 0.41, weight: .semibold)).fixedSize()
+                                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
+                        }
+                    }
+                    .padding(.horizontal, on ? 11 : 8).frame(minWidth: height).frame(height: height)
+                    .background {
+                        if on { Capsule().fill(.white.opacity(0.15)).matchedGeometryEffect(id: "tab", in: ns) }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .help(tab.title).accessibilityLabel(tab.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// Copies something and answers with a tick for a moment.
+struct CopyButton: View {
+    var title = "Copy"
+    var compact = false
+    let action: () -> Void
+    @State private var done = false
+
+    var body: some View {
+        Button {
+            action()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.7)) { done = true }
+            Task { try? await Task.sleep(for: .seconds(1.1)); withAnimation(.easeOut(duration: 0.2)) { done = false } }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: done ? "checkmark" : "doc.on.doc.fill").font(.system(size: 10.5, weight: .bold))
+                    .contentTransition(.symbolEffect(.replace))
+                if !compact { Text(done ? "Copied" : title).font(.system(size: 11.5, weight: .semibold)).fixedSize() }
+            }
+            .foregroundStyle(done ? .white : .black)
+            .padding(.horizontal, compact ? 0 : 12).frame(width: compact ? 28 : nil, height: 28)
+            .background(Capsule().fill(done ? Color.green.opacity(0.8) : .accent))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle())
+        .help(title).accessibilityLabel(done ? "Copied" : title)
+    }
+}
+
+/// A flat round button for the bars under a page.
+struct DockButton: View {
+    let symbol: String
+    let help: String
+    var tint: Color = .white
+    var active = false
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) { DockIcon(symbol: symbol, tint: tint, lit: hovering, active: active).opacity(isEnabled ? 1 : 0.3) }
+            .buttonStyle(PressableStyle())
+            .onHover { hovering = $0 }
+            .help(help).accessibilityLabel(help).accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// The face of a `DockButton`, also used as the label of a menu.
+struct DockIcon: View {
+    let symbol: String
+    var tint: Color = .white
+    var lit = false
+    var active = false
+
+    var body: some View {
+        SymbolIcon(name: symbol, size: 12).font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(active ? .black : tint.opacity(lit ? 1 : 0.8))
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(active ? .white : .white.opacity(lit ? 0.18 : 0.09)))
+            .contentShape(Circle())
+            .animation(Interaction.spring, value: lit)
+    }
 }

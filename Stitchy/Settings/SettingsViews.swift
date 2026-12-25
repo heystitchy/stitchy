@@ -89,7 +89,11 @@ struct IslandSettingsView: View {
                     ForEach(IslandStyle.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                slider("Notch width", $settings.notchWidth, 150...280, "pt")
+                if settings.style == .island {
+                    slider("Island width", $settings.islandWidth, 100...180, "pt")
+                } else {
+                    slider("Notch width", $settings.notchWidth, 150...280, "pt")
+                }
                 Toggle("Match menu bar height", isOn: Binding(
                     get: { settings.notchHeight == 0 },
                     set: { on in withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1)) { settings.notchHeight = on ? 0 : Double(model.menuBarHeight.rounded()) } }
@@ -98,8 +102,51 @@ struct IslandSettingsView: View {
                     slider("Notch height", $settings.notchHeight, 22...48, "pt")
                 }
                 slider("Expanded width", $settings.expandedWidth, 420...560, "pt")
-                Toggle("Dynamic Glass", isOn: $settings.dynamicGlass)
-                    .help("When open, the island is solid black at the top and turns to frosted glass below.")
+                Picker("Background", selection: $settings.islandBackground) {
+                    ForEach(IslandBackground.allCases) { Text($0.title).tag($0) }
+                }
+                .help("Glass is solid black at the top and frosted below. Clear Glass is frosted all over.")
+                if settings.islandBackground == .image {
+                    LabeledContent("Picture") {
+                        HStack {
+                            Text(settings.islandImagePath.isEmpty ? "None" : URL(fileURLWithPath: settings.islandImagePath).lastPathComponent)
+                                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Button("Choose…") { if let path = choosePicture() { settings.islandImagePath = path } }
+                        }
+                    }
+                }
+                LabeledContent("Tint") {
+                    HStack(spacing: 8) {
+                        ForEach(IslandTint.allCases) { tint in
+                            Button { settings.islandTint = tint } label: {
+                                Circle().fill(tint == .none ? Color.black : tint.color)
+                                    .frame(width: 18, height: 18)
+                                    .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+                                    .padding(2)
+                                    .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: settings.islandTint == tint ? 2 : 0))
+                            }
+                            .buttonStyle(.plain)
+                            .help(tint.title)
+                            .accessibilityLabel(tint.title)
+                            .accessibilityAddTraits(settings.islandTint == tint ? .isSelected : [])
+                        }
+                    }
+                }
+                Toggle("Translucent widgets", isOn: $settings.translucentWidgets)
+                    .help("Home widgets look like frosted glass instead of solid cards.")
+                Picker("Home rows", selection: $settings.homeRows) {
+                    Text("2").tag(2)
+                    Text("3").tag(3)
+                }
+                .pickerStyle(.segmented)
+                .help("A third row makes the open island taller and fits more widgets.")
+                Picker("Widget corners", selection: $settings.widgetCorner) {
+                    Text("Square").tag(10.0)
+                    Text("Soft").tag(16.0)
+                    Text("Round").tag(22.0)
+                    Text("Pill").tag(30.0)
+                }
+                .pickerStyle(.segmented)
             }
             Section {
                 slider("Distance from top", $settings.topGap, 0...40, "pt")
@@ -109,7 +156,7 @@ struct IslandSettingsView: View {
                     Spacer()
                     Button("Restore Default Size & Position") {
                         withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.15)) {
-                            settings.notchWidth = 190; settings.notchHeight = 0; settings.expandedWidth = 460
+                            settings.notchWidth = 190; settings.islandWidth = 126; settings.notchHeight = 0; settings.expandedWidth = 460
                             settings.topGap = 0; settings.horizontalOffset = 0
                         }
                     }
@@ -120,6 +167,10 @@ struct IslandSettingsView: View {
             Section {
                 Toggle("Show on the Lock Screen", isOn: $settings.lockScreenIsland)
                 Toggle("Full-screen music on the Lock Screen", isOn: $settings.lockScreenArt).disabled(!settings.lockScreenIsland)
+                if Glance.isInstalled {
+                    Toggle("Let Glance handle the Lock Screen", isOn: $settings.yieldToGlance)
+                        .help("While Glance is running, Stitchy hides on the lock screen and skips its unlock animation, so Glance's notch is the only one there. Stitchy comes back as soon as Glance's unlock animation ends.")
+                }
             } header: {
                 Text("Lock Screen")
             } footer: {
@@ -208,7 +259,7 @@ struct FeaturesSettingsView: View {
             }
             Section("Developer") {
                 feature("Xcode Build Alerts", "hammer.fill", .blue, "An alert when an Xcode or xcodebuild build finishes: scheme, time, errors. Reads DerivedData logs only.", $settings.xcodeBuildAlerts)
-                feature("Coding Agent Activity", "sparkle", .indigo, "Live Claude Code and Codex status, and an alert when they finish. Reads their local session logs; shows only the tool and file name.", $settings.agentActivityEnabled)
+                feature("Coding Agent Activity", "sparkle", .indigo, "Live status of 16 coding agents (Claude Code, Codex, Cursor, Gemini CLI and more), and an alert when one finishes. Reads their local session logs; shows only the tool and file name.", $settings.agentActivityEnabled)
                 feature("AI Usage", "sparkle", .indigo, "Claude Code and Codex usage from local logs.", $settings.aiUsageEnabled)
             }
         }
@@ -231,13 +282,14 @@ struct ActivitiesSettingsView: View {
             Section {
                 Toggle("Show live activities in the compact island", isOn: $settings.compactActivities.animation())
                 Toggle("Show extra activities as bubbles beside the island", isOn: $settings.activityBubbles).disabled(!settings.compactActivities)
+                Toggle("Show the date and weather as wings beside the island", isOn: $settings.islandWings)
             }
             Section {
                 Toggle("Timers, stopwatch and Focus", isOn: $settings.showTimerActivity).disabled(!settings.compactActivities)
                 Toggle("Music", isOn: $settings.showMusicActivity).disabled(!settings.compactActivities)
                 Toggle("Downloads and AirDrop", isOn: $settings.showTransferActivity).disabled(!settings.compactActivities)
                 Toggle("Camera and microphone", isOn: $settings.showPrivacyActivity).disabled(!settings.compactActivities)
-                Toggle("Coding agents (Claude Code, Codex)", isOn: $settings.agentActivityEnabled)
+                Toggle("Coding agents", isOn: $settings.agentActivityEnabled)
             } header: {
                 Text("Show")
             } footer: {
@@ -407,7 +459,7 @@ struct LauncherSettingsView: View {
                 ForEach(launcher.items) { item in
                     HStack(spacing: 8) {
                         if item.kind == .shortcut {
-                            Image(systemName: "square.2.layers.3d.fill").foregroundStyle(Color.accentBlue).frame(width: 18)
+                            Image(systemName: "square.2.layers.3d.fill").foregroundStyle(Color.accentColor).frame(width: 18)
                         } else {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: item.target)).resizable().frame(width: 18, height: 18)
                         }
@@ -588,10 +640,11 @@ struct PrivacySettingsView: View {
                 LabeledContent("Lyrics (LRCLIB)", value: settings.lyricsEnabled ? "On: title, artist, album, length" : "Off")
                 LabeledContent("Weather (Open-Meteo)", value: settings.weatherEnabled ? "On: rounded coordinates of your place" : "Off")
                 LabeledContent("Cover art", value: "Spotify's image server; Apple's iTunes catalogue for small Apple Music covers (title and artist)")
+                LabeledContent("Stocks (Yahoo Finance)", value: "Only when the Stocks widget is on Home: the ticker symbols")
                 Text("Nothing else leaves your Mac. No accounts, no analytics.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Not Required") {
-                Text("Stitchy asks for Accessibility only for Calls & Messages or Dock Window Previews, Screen Recording only for Dock Window Previews, and audio capture only when you lower an app's volume. It never asks for Input Monitoring, Location or Full Disk Access. It can't read other apps' notifications or know which app uses the camera, because macOS doesn't allow that. Incoming phone and FaceTime calls aren't shown: macOS has no public API for observing them.")
+                Text("Stitchy asks for Accessibility only for Calls & Messages, Meeting Controls or Dock Window Previews, Screen Recording only for Dock Window Previews, audio capture only when you lower an app's volume, and Full Disk Access only if you turn on reading Messages directly. It never asks for Input Monitoring or Location.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -728,12 +781,25 @@ struct CommunicationSettings: View {
                 }
                 Toggle("Hide message previews (sender only)", isOn: $settings.mirrorHidePreviews)
                 Toggle("Include notifications from other apps", isOn: $settings.mirrorOtherApps)
+                Toggle("Read Messages directly (reply to the exact chat)", isOn: $settings.mirrorReadsMessagesDB)
+                if settings.mirrorReadsMessagesDB, !mirror.readsMessagesDatabase {
+                    HStack {
+                        Label("Needs Full Disk Access", systemImage: "exclamationmark.circle").foregroundStyle(.yellow)
+                        Spacer()
+                        Button("Open Settings…") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+                        }
+                        Button("Check Again") { mirror.setMessagesDatabase(true) }
+                    }
+                }
             }
+            Toggle("Meeting controls", isOn: $settings.meetingControlsEnabled)
         } header: {
             Text("Calls & Messages")
         } footer: {
-            Text("macOS has no public API for other apps' calls or messages. When on, Stitchy uses Accessibility to read only the notification banners macOS already shows you (Messages, FaceTime, Phone), and shows them in the island. Nothing is saved or uploaded; the last few stay in memory. Accept/Decline appear only when the banner has those buttons. Replying isn't supported.")
+            Text("Stitchy uses Accessibility to read the notification banners macOS already shows you and to reply from the island: through the banner's own Reply button, or by opening the chat when an app has none. With \"Read Messages directly\", new iMessages and texts are read from Messages' own database on this Mac (Full Disk Access) and replies are sent with Messages, which stays in the background. Meeting controls mute, turn off the camera or leave a call in Zoom, Teams, FaceTime or Google Meet by pressing the app's own controls; if mute can't be found, the microphone is muted for every app. Nothing is saved or uploaded.")
         }
+        .onChange(of: settings.meetingControlsEnabled) { _, on in if on, !mirror.trusted { mirror.requestAccess() } }
         .alert("Allow Calls & Messages?", isPresented: $confirm) {
             Button("Cancel", role: .cancel) {}
             Button("Continue") {
@@ -782,4 +848,12 @@ struct SpotifySettings: View {
             Text("The Spotify app doesn't share its queue with other apps; Spotify's Web API does. Create a free app in the Spotify Developer Dashboard, add the redirect URI above, select \u{201C}Web API\u{201D}, and paste its Client ID here. Stitchy signs in with PKCE (no secret), asks only to read playback state, and keeps the sign-in token in your Keychain.")
         }
     }
+}
+
+/// Asks for a picture file; nil if cancelled.
+@MainActor func choosePicture() -> String? {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.image]
+    panel.canChooseDirectories = false
+    return panel.runModal() == .OK ? panel.url?.path : nil
 }

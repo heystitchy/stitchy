@@ -1,87 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Home: time, next event, every live activity, battery and network.
-struct DashboardView: View {
-    @Environment(IslandModel.self) private var model
-    @Environment(AppServices.self) private var services
-    @Environment(AppSettings.self) private var settings
-    @Environment(BatteryMonitor.self) private var battery
-    @Environment(NetworkMonitor.self) private var network
-    @Environment(CalendarService.self) private var calendar
-
-    var body: some View {
-        HStack(alignment: .top, spacing: DS.Space.m) {
-            VStack(alignment: .leading, spacing: 0) {
-                TimelineView(.everyMinute) { context in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.date, format: .dateTime.hour().minute())
-                            .font(DS.numerals(44))
-                            .contentTransition(.numericText())
-                        Text(context.date, format: .dateTime.weekday(.wide).month(.wide).day())
-                            .font(DS.caption)
-                            .foregroundStyle(Color.secondaryText)
-                    }
-                }
-                if let next = calendar.nextTimed {
-                    Button { model.select(.calendar) } label: {
-                        HStack(spacing: 6) {
-                            Capsule().fill(next.color).frame(width: 3, height: 13)
-                            Text(next.title).lineLimit(1)
-                            Text(next.start, style: .relative).foregroundStyle(Color.secondaryText)
-                        }
-                        .font(DS.caption)
-                    }
-                    .buttonStyle(.plainHit)
-                    .padding(.top, DS.Space.s)
-                }
-                // Anchored to the top, like a widget: no dead gap when only a few things are live.
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionLabel("Now")
-                    CommunicationStrip()
-                    liveList
-                    DevicesList()
-                }
-                .padding(.top, DS.Space.l)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 9) {
-                if settings.batteryEnabled { BatteryStatus(snapshot: battery.snapshot, lowPower: battery.isLowPowerMode) }
-                NetworkStatus()
-                Rectangle().fill(.white.opacity(0.07)).frame(height: 0.5)
-                SystemStatsView()
-                ControlToggles()
-            }
-            .frame(width: 150, alignment: .leading)
-            .well(padding: 11)
-        }
-        .task { await Task.afterIslandOpens(); network.refreshSignal() }
-    }
-
-    /// Every live activity; each row opens its page.
-    private var liveList: some View {
-        let activities = services.activities
-        return VStack(alignment: .leading, spacing: 5) {
-            if activities.isEmpty {
-                Text("Nothing running").font(DS.caption).foregroundStyle(Color.tertiaryText)
-            }
-            ForEach(activities.prefix(4)) { activity in
-                Button { model.select(activity.tab) } label: {
-                    HStack(spacing: 8) {
-                        ActivityGlyph(activity: activity, size: 16).frame(width: 20)
-                        Text(activity.title).font(DS.body).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
-                        Spacer(minLength: 4)
-                        ActivityValue(activity: activity).font(.system(size: 11))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plainHit)
-            }
-        }
-    }
-}
-
+/// Battery ring, percent and time left (Home widget).
 struct BatteryStatus: View {
     let snapshot: BatterySnapshot
     let lowPower: Bool
@@ -94,7 +14,7 @@ struct BatteryStatus: View {
                     .font(.system(size: snapshot.isPluggedIn ? 11 : 8, weight: .bold))
                     .foregroundStyle(snapshot.isPluggedIn ? .green : .white.opacity(0.7))
             }
-            .frame(width: 28, height: 28)
+            .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(snapshot.hasBattery ? "\(snapshot.percent)%" : "AC Power")
                     .font(DS.numerals(14))
@@ -121,8 +41,8 @@ struct NetworkStatus: View {
                     Image(systemName: network.symbol)
                 }
             }
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(network.kind == .offline ? Color.secondaryText : .blue)
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(network.kind == .offline ? Color.secondaryText : .accent)
             .frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(network.title).font(DS.title)
@@ -133,8 +53,9 @@ struct NetworkStatus: View {
                     Text(network.subtitle).font(DS.caption).foregroundStyle(Color.secondaryText)
                 }
             }
-            .lineLimit(1)
+            .lineLimit(1).minimumScaleFactor(0.7)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .task {
             // Only while visible: one counter read per second.
@@ -151,6 +72,9 @@ struct NetworkStatus: View {
 
 /// Control Center-style round toggles.
 struct ControlToggles: View {
+    var size = WidgetSize.small
+    /// Big enough to fill the card: four across, or two by two on a Tall one.
+    private var diameter: CGFloat { size == .small ? 40 : size.rows == 1 ? 62 : 74 }
     @Environment(AppVolumeMixer.self) private var mixer
     @State private var showMixer = false
     @State private var focusNote: String?
@@ -164,7 +88,7 @@ struct ControlToggles: View {
                 // Remaining time; ticks once a minute only while Keep Awake is on.
                 TimelineView(.periodic(from: .timelineAnchor, by: 60)) { context in
                     Text(SystemControls.awakeText(until: controls.keepAwakeUntil, now: context.date))
-                        .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(Color.accentBlue.opacity(0.9))
+                        .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(Color.accent.opacity(0.9))
                 }
                 .transition(.opacity)
             }
@@ -173,11 +97,12 @@ struct ControlToggles: View {
                     .fixedSize(horizontal: false, vertical: true).transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await Task.afterIslandOpens(); controls.refreshMic(); focus.refresh() }
     }
 
     private var toggles: some View {
-        HStack(spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: size == .tall ? 2 : 4), spacing: 10) {
             keepAwakeMenu
             toggle(controls.micMuted ? "mic.slash.fill" : "mic.fill", on: controls.micMuted, tint: .red,
                    help: controls.micMuted ? "Unmute microphone" : "Mute microphone for all apps") {
@@ -213,10 +138,10 @@ struct ControlToggles: View {
             }
         } label: {
             Image(systemName: controls.isKeepingAwake ? "cup.and.saucer.fill" : "cup.and.saucer")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: diameter * 0.5, weight: .semibold))
                 .foregroundStyle(controls.isKeepingAwake ? .black : .white)
-                .frame(width: 30, height: 30)
-                .modifier(CircleBackground(filled: controls.isKeepingAwake, tint: .accentBlue, hovering: false))
+                .frame(width: diameter, height: diameter)
+                .modifier(CircleBackground(filled: controls.isKeepingAwake, tint: .accent, hovering: false))
                 .contentShape(Circle())
         }
         .menuStyle(.button)
@@ -230,9 +155,9 @@ struct ControlToggles: View {
     private func toggle(_ symbol: String, on: Bool, tint: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: diameter * 0.5, weight: .semibold))
                 .foregroundStyle(on ? .black : .white)
-                .frame(width: 30, height: 30)
+                .frame(width: diameter, height: diameter)
                 .modifier(CircleBackground(filled: on, tint: tint, hovering: false))
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -327,10 +252,14 @@ struct CommunicationStrip: View {
                     Button("End") { mirror.endCall() }.buttonStyle(PressableStyle()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.red)
                 }
                 .padding(.bottom, 4)
+            } else if let item = mirror.recent.first, item.kind != .call, Date().timeIntervalSince(item.date) < 120 {
+                MessageRow(item: item, expanded: false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .padding(.bottom, 4)
             } else if let item = mirror.recent.first, Date().timeIntervalSince(item.date) < 120 {
                 HStack(spacing: 8) {
                     Image(systemName: item.kind == .call ? "phone.arrow.down.left.fill" : "message.fill")
-                        .foregroundStyle(item.kind == .call ? .green : .blue)
+                        .foregroundStyle(item.kind == .call ? .green : .accent)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(item.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         if let body = item.body { Text(body).font(.system(size: 10.5)).foregroundStyle(Color.secondaryText).lineLimit(1) }

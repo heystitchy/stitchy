@@ -69,11 +69,19 @@ struct SystemStatsView: View {
     private static let samples = 30   // 30 × 2 s
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            meter("CPU", cpu, .green)
-            meter("Memory", memory, .cyan)
-            if hasGPU { meter("GPU", gpu, .purple) }
+        GeometryReader { geo in
+            // Side by side; on a tall card, one under the other.
+            let row = geo.size.width >= geo.size.height
+            let n: CGFloat = hasGPU ? 3 : 2
+            let ring = row ? min((geo.size.width - 8 * (n - 1)) / n, (geo.size.height - 6) / 1.2, geo.size.height - 22) : (geo.size.height - 10 * (n - 1)) / n
+            (row ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 10))) {
+                meter("CPU", cpu, .green, ring, row)
+                meter("Memory", memory, .cyan, ring, row)
+                if hasGPU { meter("GPU", gpu, .indigo, ring, row) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
             var last = SystemStats.cpuTicks()
             if let m = SystemStats.memoryUsed() { push(&memory, m) }
@@ -95,21 +103,24 @@ struct SystemStatsView: View {
         if list.count > Self.samples { list.removeFirst(list.count - Self.samples) }
     }
 
-    private func meter(_ title: String, _ values: [Double], _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+    /// A gauge ring with the reading inside and the name under it.
+    private func meter(_ title: String, _ values: [Double], _ tint: Color, _ side: CGFloat, _ row: Bool) -> some View {
+        let line = side * 0.13
+        return (row ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))) {
+            ZStack {
+                ProgressRing(fraction: values.last ?? 0, color: tint, lineWidth: line).padding(line / 2)
+                    .animation(.smooth(duration: 0.6), value: values.last)
+                Text(values.last.map { "\(Int(($0 * 100).rounded()))" } ?? "–")
+                    .font(.system(size: side * 0.34, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+            }
+            .frame(width: side, height: side)
             Text(title)
-                .font(.system(size: 9, weight: .medium))
+                .font(.system(size: row ? max(12, side * 0.14) : 17, weight: .semibold))
                 .foregroundStyle(Color.secondaryText)
-            Text(values.last.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
-                .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-            Sparkline(values: values, count: Self.samples)
-                .stroke(tint, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                .background(Sparkline(values: values, count: Self.samples, closed: true).fill(tint.opacity(0.15)))
-                .frame(height: 12)
-                .padding(.top, 2)
         }
+        .frame(maxWidth: .infinity, alignment: row ? .center : .leading)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)   // equal columns: changing digits never move the row
         .accessibilityElement(children: .ignore)

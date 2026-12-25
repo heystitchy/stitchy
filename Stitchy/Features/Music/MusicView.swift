@@ -43,38 +43,53 @@ private struct PlayerView: View {
     @Environment(NowPlayingService.self) private var music
     @Environment(AppSettings.self) private var settings
 
+    @State private var overCover = false
+
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            Artwork(size: 128)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 5) {
-                    if let icon = music.player?.icon { Image(nsImage: icon).resizable().frame(width: 13, height: 13) }
-                    Text((music.player?.name ?? "").uppercased()).font(DS.label).tracking(0.8).foregroundStyle(Color.tertiaryText)
-                    Spacer()
-                    if music.isPlaying { EqualizerView(color: NSColor(music.accent), animating: settings.animatedVisualizer).frame(width: 16, height: 12) }
-                    if !SnapshotRenderer.isRendering, !services.island.isScreenLocked {
-                        IconButton(symbol: "pip.enter", size: 9, diameter: 20, help: "Floating Player") {
-                            services.island.collapse()
-                            services.floatingPlayer.toggle()
-                        }
-                    }
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 14) {
+                Artwork(size: 68)
+                    .overlay { if overCover, canFloat { popOut.transition(.opacity) } }
+                    .onHover { h in withAnimation(.easeOut(duration: 0.15)) { overCover = h } }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(track.title).font(.system(size: 17, weight: .bold)).lineLimit(1)
+                        .contentTransition(.opacity).id("t-\(track.id)").transition(.opacity)
+                    Text(track.artist.isEmpty ? track.album : track.artist)
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
-                Text(track.title).font(.system(size: 16, weight: .semibold)).lineLimit(1).padding(.top, 4)
-                    .contentTransition(.opacity).id("t-\(track.id)").transition(.opacity)
-                Text(track.artist.isEmpty ? track.album : track.artist)
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryText).lineLimit(1)
-                Spacer(minLength: 6)
-                Scrubber(track: track)
-                if music.controlsEnabled, music.permission != .denied {
-                    Transport().padding(.top, 6)
-                } else {
-                    ControlsNote().padding(.top, 6)
+                .padding(.bottom, 3)
+                Spacer(minLength: 8)
+                if music.isPlaying {
+                    EqualizerView(color: NSColor(music.accent), animating: settings.animatedVisualizer).frame(width: 22, height: 16)
+                        .padding(.bottom, 16).transition(.opacity)
                 }
             }
-            .frame(height: 128)
+            Spacer(minLength: 8)
+            Scrubber(track: track)
+            Spacer(minLength: 4)
+            if music.controlsEnabled, music.permission != .denied {
+                Transport(onMusicPage: true)
+            } else {
+                ControlsNote().frame(height: 42)
+            }
         }
         .animation(.easeInOut(duration: 0.35), value: track.id)
-        .safeAreaInset(edge: .bottom, spacing: 8) { LyricLineButton() }
+        .safeAreaInset(edge: .bottom, spacing: 6) { LyricLineButton() }
+    }
+
+    private var canFloat: Bool { !SnapshotRenderer.isRendering && !services.island.isScreenLocked }
+
+    private var popOut: some View {
+        Button {
+            services.island.collapse()
+            services.floatingPlayer.toggle()
+        } label: {
+            Image(systemName: "pip.enter").font(.system(size: 18, weight: .semibold))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle()).help("Floating Player").accessibilityLabel("Floating Player")
     }
 }
 
@@ -85,12 +100,12 @@ private struct Artwork: View {
 
     var body: some View {
         ZStack {
-            ArtworkView(image: music.artwork, size: size, radius: size * 0.14, placeholderIcon: nil)
+            ArtworkView(image: music.artwork, size: size, radius: size * 0.22, placeholderIcon: nil)
                 .id(music.artwork.map { ObjectIdentifier($0) })
-                .transition(.opacity.animation(.easeInOut(duration: 0.45)))
+                .transition(.asymmetric(insertion: .scale(scale: 1.12).combined(with: .opacity), removal: .scale(scale: 0.82).combined(with: .opacity)))
         }
         .frame(width: size, height: size)
-        .shadow(color: music.accent.opacity(music.artwork == nil ? 0 : 0.45), radius: 16, y: 6)
+        .animation(.spring(response: 0.42, dampingFraction: 0.8), value: music.artwork.map { ObjectIdentifier($0) })
         .scaleEffect(music.isPlaying ? 1 : 0.94)
         .animation(.spring(response: 0.4, dampingFraction: 0.75), value: music.isPlaying)
         .accessibilityHidden(true)
@@ -98,8 +113,11 @@ private struct Artwork: View {
 }
 
 /// Draggable progress bar. Seeking needs Automation access.
-private struct Scrubber: View {
+struct Scrubber: View {
     let track: NowPlayingService.Track
+    /// Where the times go: beside the bar, under it (narrow widgets), or nowhere.
+    enum Times { case beside, below, hidden }
+    var times: Times = .beside
     @Environment(NowPlayingService.self) private var music
     @State private var dragValue: Double?
     @State private var hovering = false
@@ -108,14 +126,18 @@ private struct Scrubber: View {
         let duration = track.duration ?? 0
         TimelineView(.periodic(from: .timelineAnchor, by: music.isPlaying && dragValue == nil ? 0.5 : 3600)) { context in
             let elapsed = dragValue ?? music.elapsed(at: context.date) ?? 0
-            VStack(spacing: 3) {
+            let left = duration > 0 ? "-" + max(duration - elapsed, 0).clockString : ""
+            VStack(spacing: 1) {
+            HStack(spacing: 11) {
+                if times == .beside { Text(elapsed.clockStringFloor).frame(minWidth: 32, alignment: .leading) }
                 GeometryReader { geo in
                     let fraction = duration > 0 ? min(max(elapsed / duration, 0), 1) : 0
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.18))
-                        Capsule().fill(.white.opacity(0.85)).frame(width: geo.size.width * fraction)
+                        Rectangle().fill(.white.opacity(0.13))
+                        Rectangle().fill(.white.opacity(hovering || dragValue != nil ? 0.95 : 0.7)).frame(width: geo.size.width * fraction)
                     }
-                    .frame(height: hovering || dragValue != nil ? 7 : 4)
+                    .clipShape(Capsule())
+                    .frame(height: hovering || dragValue != nil ? 17 : 13)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
@@ -128,73 +150,127 @@ private struct Scrubber: View {
                             dragValue = nil
                         })
                 }
-                .frame(height: 10)
+                .frame(height: 18)
                 .onHover { hovering = $0 }
                 .animation(Interaction.spring, value: hovering)
-                HStack {
-                    Text(elapsed.clockStringFloor)
-                    Spacer()
-                    Text(duration > 0 ? "-" + max(duration - elapsed, 0).clockString : "")
-                }
-                .font(DS.numerals(10, weight: .medium))
-                .foregroundStyle(Color.tertiaryText)
+                if times == .beside { Text(left).frame(minWidth: 38, alignment: .trailing) }
             }
+            if times == .below { HStack { Text(elapsed.clockStringFloor); Spacer(); Text(left) }.font(DS.numerals(11, weight: .semibold)) }
+            }
+            .font(DS.numerals(13, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.55))
         }
         .accessibilityElement()
         .accessibilityLabel("Playback position")
     }
 }
 
-private struct Transport: View {
+/// One row: the queue, big playback buttons, and where the sound goes.
+struct Transport: View {
+    var scale: CGFloat = 1
+    /// The queue and speaker buttons at the ends.
+    var sides = true
+    /// Just play/pause, for the small widget.
+    var playOnly = false
+    /// On the Music page it also reads shuffle and repeat.
+    var onMusicPage = false
     @Environment(NowPlayingService.self) private var music
+    @Environment(AppVolumeMixer.self) private var mixer
     @Environment(IslandModel.self) private var model
-    @State private var showVolume = false
 
     var body: some View {
         HStack(spacing: 0) {
-            small(music.shuffle == true ? "shuffle" : "shuffle", active: music.shuffle == true, help: "Shuffle") { music.toggleShuffle() }
-                .disabled(music.shuffle == nil)
-            Spacer()
-            big("backward.fill", size: 16, help: "Previous") { music.previous() }
-            Spacer()
-            big(music.isPlaying ? "pause.fill" : "play.fill", size: 22, help: music.isPlaying ? "Pause" : "Play") { music.playPause() }
-                .contentTransition(.symbolEffect(.replace))
-            Spacer()
-            big("forward.fill", size: 16, help: "Next") { music.next() }
-            Spacer()
-            small(music.repeatMode == .one ? "repeat.1" : "repeat", active: (music.repeatMode ?? .off) != .off, help: "Repeat") { music.cycleRepeat() }
-                .disabled(music.repeatMode == nil)
-            Spacer()
-            small("list.bullet", active: model.queueExpanded, help: "Up Next") {
+            if sides { side("list.bullet", help: "Up Next") {
+                if !onMusicPage { model.select(.music) }
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { model.lyricsExpanded = false; model.queueExpanded = true }
-            }
-            Spacer()
-            small("speaker.wave.2.fill", active: showVolume, help: "Volume") { withAnimation(Interaction.spring) { showVolume.toggle() } }
-                .disabled(music.volume == nil)
-                .popover(isPresented: $showVolume, arrowEdge: .bottom) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { music.volume ?? 0 }, set: { music.setVolume($0) }), in: 0...1).frame(width: 140)
-                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-                    }
-                    .padding(12)
-                }
+            } }
+            if !playOnly { big("backward.fill", size: 25 * scale, help: "Previous") { music.previous() } }
+            big(music.isPlaying ? "pause.fill" : "play.fill", size: 38 * scale, help: music.isPlaying ? "Pause" : "Play") { music.playPause() }
+                .contentTransition(.symbolEffect(.replace))
+            if !playOnly { big("forward.fill", size: 25 * scale, help: "Next") { music.next() } }
+            if sides { SoundButton() }
         }
-        .task { await music.refreshExtras() }
+        .frame(height: 42 * scale)
+        .task {
+            if sides { mixer.refreshOutputs() }
+            if onMusicPage { await music.refreshExtras() }
+        }
     }
 
     private func big(_ symbol: String, size: CGFloat, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: size, weight: .semibold)).frame(width: 34, height: 30).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: size, weight: .semibold))
+                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle()).help(help).accessibilityLabel(help)
     }
 
-    private func small(_ symbol: String, active: Bool, help: String, action: @escaping () -> Void) -> some View {
+    private func side(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { SideGlyph(symbol: symbol) }.buttonStyle(PressableStyle()).help(help).accessibilityLabel(help)
+    }
+}
+
+private struct SideGlyph: View {
+    let symbol: String
+    @State private var hovering = false
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(.white.opacity(hovering ? 1 : 0.6))
+            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+            .onHover { hovering = $0 }.animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// Shows the device that is playing; opens volume and the other speakers.
+private struct SoundButton: View {
+    @Environment(NowPlayingService.self) private var music
+    @Environment(AppVolumeMixer.self) private var mixer
+    @State private var open = false
+
+    var body: some View {
+        Button { mixer.refreshOutputs(); open.toggle() } label: {
+            SideGlyph(symbol: AppVolumeMixer.symbol(for: mixer.outputs.first { $0.id == mixer.currentOutput }?.name ?? ""))
+        }
+        .buttonStyle(PressableStyle()).help("Volume and speakers").accessibilityLabel("Volume and speakers")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let volume = music.volume {
+                    HStack(spacing: 8) {
+                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                        Slider(value: Binding(get: { volume }, set: { music.setVolume($0) }), in: 0...1)
+                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                    }
+                    Divider()
+                }
+                ForEach(mixer.outputs) { output in
+                    Button { mixer.selectOutput(output) } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: AppVolumeMixer.symbol(for: output.name)).frame(width: 20)
+                            Text(output.name).lineLimit(1)
+                            Spacer(minLength: 8)
+                            if output.id == mixer.currentOutput { Image(systemName: "checkmark").fontWeight(.semibold) }
+                        }
+                        .frame(height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(14).frame(width: 250)
+        }
+    }
+}
+
+private struct PlayerToggle: View {
+    let symbol: String
+    let active: Bool
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(active ? Color.white : Color.tertiaryText)
-                .frame(width: 26, height: 26)
+                .frame(width: 28, height: 28)
                 .background(Circle().fill(.white.opacity(active ? 0.14 : 0)))
                 .contentShape(Circle())
         }
@@ -243,7 +319,6 @@ private struct LyricLineButton: View {
                     Image(systemName: "chevron.up").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.tertiaryText)
                 }
                 .padding(.horizontal, 10).frame(height: 26)
-                .background(Capsule().fill(.white.opacity(0.055)))
                 .modifier(HoverHighlight(cornerRadius: 13))
                 .contentShape(Rectangle())
             }
@@ -429,6 +504,10 @@ private struct QueueView: View {
                     Text("After \(track.title)").font(.system(size: 11)).foregroundStyle(Color.secondaryText).lineLimit(1)
                 }
                 Spacer()
+                PlayerToggle(symbol: "shuffle", active: music.shuffle == true, help: "Shuffle") { music.toggleShuffle() }
+                    .disabled(music.shuffle == nil)
+                PlayerToggle(symbol: music.repeatMode == .one ? "repeat.1" : "repeat", active: (music.repeatMode ?? .off) != .off, help: "Repeat") { music.cycleRepeat() }
+                    .disabled(music.repeatMode == nil)
                 IconButton(symbol: "arrow.clockwise", size: 10, diameter: 28, help: "Refresh") {
                     Task { await queue.refresh(player: music.player, shuffle: music.shuffle) }
                 }

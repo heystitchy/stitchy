@@ -11,7 +11,8 @@ struct NotesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !local.notes.isEmpty {
-                Segmented(options: [(.apple, "Apple Notes"), (.local, "On This Mac")], selection: $source)
+                IconTabs(tabs: [.init(value: .apple, title: "Apple Notes", symbol: "note.text", tint: .yellow),
+                                .init(value: .local, title: "On This Mac", symbol: "laptopcomputer")], selection: $source, height: 25)
             }
             if source == .local, !local.notes.isEmpty { LocalNotesView() } else { AppleNotesView() }
         }
@@ -26,14 +27,14 @@ struct LocalNotesView: View {
     @State private var moveStatus: String?
     @State private var query = ""
     @State private var draft = ""
-    @FocusState private var editorFocused: Bool
+    @State private var editor = MarkdownEditorHandle()
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
                     SearchField(text: $query, prompt: "Search")
-                    IconButton(symbol: "arrow.up.forward.app", size: 10, diameter: 24, help: "Move all to Apple Notes") {
+                    DockButton(symbol: "arrow.up.forward.app", help: "Move all to Apple Notes") {
                         confirmMove = true
                     }
                 }
@@ -41,48 +42,39 @@ struct LocalNotesView: View {
                     VStack(spacing: 2) {
                         ForEach(notes.search(query)) { note in
                             Button { select(note) } label: {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(note.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                                    Text(note.updated, format: .relative(presentation: .named))
-                                        .font(.system(size: 9.5)).foregroundStyle(Color.tertiaryText)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 8).padding(.vertical, 5)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(.white.opacity(notes.selectedID == note.id ? 0.12 : 0)))
-                                .contentShape(Rectangle())
+                                NoteRow(title: note.title, detail: NoteRow.stamp(note.updated), selected: notes.selectedID == note.id)
                             }
                             .buttonStyle(.plainHit)
                         }
                     }
                 }
             }
-            .frame(width: 150)
+            .frame(width: 158)
 
             Group {
                 if let selected = notes.selected {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        TextEditor(text: $draft)
-                            .font(.system(size: 12.5))
-                            .scrollContentBackground(.hidden)
-                            .focused($editorFocused)
-                            .onChange(of: draft) { _, text in notes.update(selected.id, text: text) }
-                        Button { notes.delete(selected.id) } label: {
-                            Label("Delete", systemImage: "trash").font(.system(size: 10, weight: .medium)).foregroundStyle(Color.tertiaryText)
+                    VStack(spacing: 6) {
+                        if SnapshotRenderer.isRendering {
+                            MarkdownPreview(text: $draft, titled: true)
+                        } else {
+                            MarkdownEditor(text: $draft, handle: editor).padding(.horizontal, -5)
+                                .onChange(of: draft) { _, text in if let id = notes.selectedID { notes.update(id, text: text) } }
                         }
-                        .buttonStyle(.plainHit)
+                        HStack {
+                            MarkdownBar(handle: editor)
+                            Spacer()
+                            DockButton(symbol: "trash", help: "Delete") { notes.delete(selected.id) }
+                        }
                     }
-                    .padding(8)
-                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 } else {
                     VStack(spacing: 6) {
-                        Image(systemName: "note.text").font(.system(size: 20)).foregroundStyle(Color.tertiaryText)
-                        Text(notes.notes.isEmpty ? "No notes yet" : "Select a note").font(.system(size: 12, weight: .semibold))
-                        Text("Saved on this Mac only.").font(.system(size: 10.5)).foregroundStyle(Color.tertiaryText)
+                        Text("Pick a note").font(.system(size: 14, weight: .bold))
+                        Text("Saved on this Mac only.").font(DS.caption).foregroundStyle(Color.secondaryText)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .modifier(NotePaper())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear { draft = notes.selected?.text ?? "" }
@@ -137,9 +129,9 @@ struct SearchField: View {
                     .buttonStyle(.plainHit)
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 24)
-        .background(.white.opacity(0.08), in: Capsule())
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(.white.opacity(0.09), in: Capsule())
         .onChange(of: focusToken) { _, _ in focused = true }
         .onAppear { if focusToken > 0 { focused = true } }
     }

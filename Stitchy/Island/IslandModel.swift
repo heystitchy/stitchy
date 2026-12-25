@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum IslandTab: String, CaseIterable, Identifiable, Sendable {
-    case home, music, timer, weather, shelf, notes, calendar, tools, launcher, activity, extensions
+    case home, music, timer, weather, shelf, notes, calendar, tools, launcher, agents, storage, activity, extensions
 
     var id: String { rawValue }
 
@@ -19,6 +19,8 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .calendar: "Calendar"
         case .tools: "Tools"
         case .launcher: "Launcher"
+        case .agents: "AI"
+        case .storage: "Storage"
         case .activity: "Activity"
         case .extensions: "Extensions"
         }
@@ -35,6 +37,8 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
         case .calendar: "calendar"
         case .tools: "wrench.and.screwdriver.fill"
         case .launcher: "magnifyingglass"
+        case .agents: "sparkles"
+        case .storage: "internaldrive.fill"
         case .activity: "bell.fill"
         case .extensions: "puzzlepiece.extension.fill"
         }
@@ -43,16 +47,18 @@ enum IslandTab: String, CaseIterable, Identifiable, Sendable {
     /// Height of the tab's content area. The island animates between these.
     var contentHeight: CGFloat {
         switch self {
-        case .home: 206
-        case .music: 172
+        case .home: CGFloat(WidgetBoard.rows) * WidgetBoard.rowHeight + CGFloat(WidgetBoard.rows - 1) * WidgetBoard.gap
+        case .music: 182
         case .timer: 176
         case .weather: 214
-        case .shelf: 172
-        case .notes: 176
+        case .shelf: 212
+        case .notes: 212
         case .calendar: 168
-        case .tools: 196
-        case .launcher: 176
-        case .activity: 188
+        case .tools: 212
+        case .launcher: 244   // search bar, two rows of icons (or ~3 results) and the key hints
+        case .agents: 212
+        case .storage: 222
+        case .activity: 206
         case .extensions: 190
         }
     }
@@ -72,40 +78,108 @@ struct IslandGeometry: Equatable {
     var style: IslandStyle = .notch
     /// Extra content height (enlarged lyrics).
     var extraHeight: CGFloat = 0
-    /// The tab row at the bottom of the open island (hidden on the lock screen).
+    /// The tabs beside the page title in the open island (hidden on the lock screen).
     var showsTabBar = true
+    /// Width of the widest live-activity slot's content (measured by CompactIslandView),
+    /// so a live island hugs what it shows instead of being a fixed long bar.
+    var liveSlot: CGFloat = 20
+    /// Width of the panel window on this display. Nothing may be wider: content outside the
+    /// window still lays out but gets no clicks (Home's tab bar went dead on a 1204 pt screen).
+    var maxWidth: CGFloat = IslandGeometry.panel.width
+    /// Board cells Home's widgets cover (columns × rows, Minis make thirds and halves):
+    /// the open Home island hugs them instead of showing empty board.
+    var homeSpan = CGSize(width: CGFloat(WidgetBoard.columns), height: CGFloat(WidgetBoard.rows))
+    /// Home is being edited: the whole board and the widget gallery show.
+    var editingHome = false
+    /// The alert or HUD showing is a slim pill (IslandPill), this much wider than the island on each side.
+    var pillSide: CGFloat?
 
-    static let headerHeight: CGFloat = 28
-    /// The tab row inside the open island, under the page.
+    static let headerHeight: CGFloat = 30
+    /// The tab row, in the header beside the page title.
     static let tabBarHeight: CGFloat = 30
-    static let tabBarGap: CGFloat = 10
     static let headerSpacing: CGFloat = 10
     /// Concave shoulder radius where the island meets the top edge.
     static let shoulder: CGFloat = 8
     static let expandedShoulder: CGFloat = 14
     static let bottomPadding: CGFloat = 18
+    /// Space between the island's sides and its page.
+    static let pagePadding: CGFloat = 18
 
     /// The panel is a fixed transparent canvas big enough for the largest
     /// state plus its shadow; only the island itself receives mouse events.
-    static let panel = CGSize(width: 680, height: 440)
+    static let panel = CGSize(width: 1240, height: 800)
+    /// The widget editor: the board, a little smaller, over the gallery.
+    static let galleryHeight: CGFloat = 272
+    static let editorGap: CGFloat = 14
+    /// Home's widget board is wider than the other pages, like a long Dynamic Island.
+    static let homeExtraWidth: CGFloat = 600
     static let lyricStrip: CGFloat = 22
 
-    var compact: CGSize { CGSize(width: notchWidth + 2 * Self.shoulder, height: notchHeight) }
+    /// Notch style adds the concave shoulders; the floating island has none.
+    private var sideInset: CGFloat { style == .notch ? Self.shoulder : 0 }
+    var compact: CGSize { CGSize(width: notchWidth + 2 * sideInset, height: notchHeight) }
     var compactHover: CGSize { CGSize(width: compact.width + 12, height: notchHeight + 4) }
-    /// Live activities sit on both sides of the notch, like the Dynamic Island.
-    var compactLive: CGSize { CGSize(width: compact.width + 100, height: notchHeight) }
-    var alert: CGSize { CGSize(width: max(compact.width + 170, 360), height: notchHeight + 30) }
-    var hud: CGSize { CGSize(width: compact.width + 150, height: notchHeight) }
+    /// Edge padding of the live slots (CompactIslandView).
+    static let livePadding: CGFloat = 12
+    /// Breathing room between a slot's content and the empty core.
+    static let liveGap: CGFloat = 6
+    /// The empty middle of a live island; slot content may tuck 10 pt into it on each side.
+    var liveCore: CGFloat { notchWidth - 20 }
+    /// Live activities sit on both sides of the core, like the Dynamic Island, each slot
+    /// as wide as its content. Symmetric, so the core stays centred.
+    var compactLive: CGSize {
+        CGSize(width: liveCore + 2 * (sideInset + Self.livePadding + Self.liveGap + liveSlot), height: notchHeight)
+    }
+    /// The tall card. Under a real notch its content sits below the camera.
+    var alert: CGSize { pill ?? CGSize(width: max(compact.width + 170, 360), height: style == .island ? Self.alertCard : notchHeight + 62) }
+    static let alertCard: CGFloat = 76
+    private var pill: CGSize? { pillSide.map { CGSize(width: compact.width + 2 * $0, height: notchHeight) } }
+    var hud: CGSize { pill ?? compact }
 
-    var expandedTopPadding: CGFloat { max(6, (notchHeight - Self.headerHeight) / 2) }
+    /// Notch style: the header sits just under the notch on every page, so the tab bar never
+    /// jumps between rows (and never morphs across the camera) when switching pages.
+    func expandedTopPadding(for tab: IslandTab) -> CGFloat {
+        style == .notch ? notchHeight + 2 : max(6, (notchHeight - Self.headerHeight) / 2)
+    }
 
     func expandedHeight(for tab: IslandTab) -> CGFloat {
-        expandedTopPadding + Self.headerHeight + Self.headerSpacing + tab.contentHeight + (tab == .music ? extraHeight : 0)
-            + (showsTabBar ? Self.tabBarGap + Self.tabBarHeight : 0) + Self.bottomPadding
+        expandedTopPadding(for: tab) + Self.headerHeight + Self.headerSpacing + pageHeight(for: tab) + Self.bottomPadding
+    }
+
+    /// The page area's height: Home fits its widgets, the rest are fixed.
+    func pageHeight(for tab: IslandTab) -> CGFloat {
+        switch tab {
+        case .home where editingHome: homeBoardHeight * editorScale + Self.editorGap + Self.galleryHeight
+        case .home: WidgetBoard.span(homeSpan.height * CGFloat(WidgetSize.subRows), unit: WidgetBoard.unitHeight)
+        case .music: tab.contentHeight + extraHeight
+        default: tab.contentHeight
+        }
+    }
+
+    /// Home's full board width; its cells keep this size however few columns are used.
+    var homeBoardWidth: CGFloat { min(expandedWidth + Self.homeExtraWidth, maxWidth - 2 * Self.expandedShoulder - 24) }
+    /// The whole board without the island's padding, at full size.
+    var homeBoardInner: CGFloat { homeBoardWidth - 2 * Self.pagePadding }
+    var homeBoardHeight: CGFloat { WidgetBoard.span(CGFloat(WidgetBoard.rows * WidgetSize.subRows), unit: WidgetBoard.unitHeight) }
+    var homeColumnWidth: CGFloat { WidgetBoard.span(CGFloat(WidgetSize.subColumns), unit: homeUnitWidth) }
+    /// How much smaller the board is drawn in the editor, so it fills the editor's width exactly.
+    var editorScale: CGFloat { editingHome ? (contentWidth(for: .home) - 2 * Self.pagePadding) / homeBoardInner : 1 }
+    /// Width of one board sub-cell (a third of a column).
+    var homeUnitWidth: CGFloat {
+        let n = CGFloat(WidgetBoard.columns * WidgetSize.subColumns)
+        return (homeBoardWidth - 2 * Self.pagePadding - WidgetBoard.gap * (n - 1)) / n
+    }
+
+    func contentWidth(for tab: IslandTab) -> CGFloat {
+        guard tab == .home else { return min(expandedWidth, maxWidth - 2 * Self.expandedShoulder - 24) }
+        if editingHome { return max(homeBoardWidth * 0.8, min(expandedWidth, homeBoardWidth)) }
+        // Never narrower than the other pages, so the header always fits.
+        let used = WidgetBoard.span(homeSpan.width * CGFloat(WidgetSize.subColumns), unit: homeUnitWidth) + 2 * Self.pagePadding
+        return min(max(used, min(expandedWidth, homeBoardWidth)), homeBoardWidth)
     }
 
     func expanded(for tab: IslandTab) -> CGSize {
-        CGSize(width: expandedWidth + 2 * Self.expandedShoulder, height: expandedHeight(for: tab))
+        CGSize(width: contentWidth(for: tab) + 2 * Self.expandedShoulder, height: expandedHeight(for: tab))
     }
 
     enum Mode: Equatable { case compact, hover, live, liveLyrics, alert, hud, auth, expanded }
@@ -121,7 +195,7 @@ struct IslandGeometry: Equatable {
         case .compact: compact
         case .hover: compactHover
         case .live: compactLive
-        case .liveLyrics: CGSize(width: compactLive.width + 40, height: notchHeight + Self.lyricStrip)
+        case .liveLyrics: CGSize(width: max(compactLive.width, compact.width + 96), height: notchHeight + Self.lyricStrip)
         case .alert: alert
         case .hud: hud
         case .auth: authCard
@@ -138,7 +212,8 @@ struct IslandGeometry: Equatable {
         switch mode {
         case .expanded: 42   // iOS 26 / 18 Pro Max-style continuous corners
         case .auth: style == .island ? 46 : 40
-        case .alert: style == .island ? (notchHeight + 30) / 2 : 22
+        case .alert where pillSide != nil: style == .island ? notchHeight / 2 : min(notchHeight * 0.42, 14)
+        case .alert: style == .island ? Self.alertCard / 2 : 32
         case .liveLyrics: style == .island ? (notchHeight + Self.lyricStrip) / 2 : 18
         default: style == .island ? notchHeight / 2 : min(notchHeight * 0.42, 14)
         }
@@ -165,16 +240,31 @@ final class IslandModel {
     private(set) var authCard: AuthCard?
     @ObservationIgnored private var authTask: Task<Void, Never>?
     var isHovering = false
+    /// A trackpad gesture in progress: 0...1 pulling the closed island open, -1...0 pushing the open one shut.
+    private(set) var pull: CGFloat = 0
+
+    func setPull(_ value: CGFloat) {
+        guard value != pull else { return }
+        withAnimation(value == 0 ? .spring(response: 0.38, dampingFraction: 0.55) : .interactiveSpring(response: 0.18)) { pull = value }
+    }
     var isFileDragActive = false
     var isDropTargeted = false
     /// Height of the menu bar on the island's screen; the default notch height.
     var menuBarHeight: CGFloat = 32
+    /// The panel window's width on the current display (set by IslandWindowController).
+    var panelWidth: CGFloat = IslandGeometry.panel.width
     /// The Mac is locked: only the lock-screen page may be shown.
     var isScreenLocked = false
     /// Music page shows the enlarged lyrics view.
     var lyricsExpanded = false
     /// Music page shows the Up Next queue.
     var queueExpanded = false
+    /// Measured content widths of the live island's leading and trailing slots.
+    private(set) var liveSlots: (leading: CGFloat, trailing: CGFloat) = (20, 20)
+    /// Home shows the widget editor.
+    var editingWidgets = false
+    /// Cells Home's widgets cover; set by the board (see IslandGeometry.homeSpan).
+    var homeSpan = CGSize(width: CGFloat(WidgetBoard.columns), height: CGFloat(WidgetBoard.rows))
     /// Incremented to ask the launcher to focus its search field.
     var focusSearchToken = 0
     /// Text sent by the "Translate with Stitchy" Service; Tools › Translate consumes it.
@@ -196,9 +286,12 @@ final class IslandModel {
     var geometry: IslandGeometry {
         let auto: CGFloat = settings.style == .island ? 36 : max(menuBarHeight, 24)
         let h = settings.notchHeight > 0 ? settings.notchHeight : auto
-        let w = settings.style == .island ? min(settings.notchWidth, 150) : settings.notchWidth
+        let w = settings.style == .island ? settings.islandWidth : settings.notchWidth
         return IslandGeometry(notchWidth: w, notchHeight: h, expandedWidth: settings.expandedWidth, style: settings.style,
-                              extraHeight: lyricsExpanded || queueExpanded ? 150 : 0, showsTabBar: !isScreenLocked)
+                              extraHeight: lyricsExpanded || queueExpanded ? 150 : 0, showsTabBar: !isScreenLocked,
+                              liveSlot: max(liveSlots.leading, liveSlots.trailing, 14), maxWidth: panelWidth,
+                              homeSpan: homeSpan, editingHome: editingWidgets,
+                              pillSide: alert != nil ? alert?.pillView?.side : hud?.pillView.side)
     }
 
     func mode(hasLiveActivity: Bool, lyricStrip: Bool = false) -> IslandGeometry.Mode {
@@ -241,6 +334,7 @@ final class IslandModel {
             isDropTargeted = false
             lyricsExpanded = false
             queueExpanded = false
+            editingWidgets = false
         }
         onExpansionChange?(false, source)
     }
@@ -251,12 +345,42 @@ final class IslandModel {
         if source == .drag { source = .hover }
     }
 
+    /// Which way the next page comes from: 1 from the right, -1 from the left.
+    private(set) var pageDirection: CGFloat = 1
+    /// How far a two-finger swipe has pulled the open page sideways.
+    private(set) var pageDrag: CGFloat = 0
+    /// The pages in the order they're shown, for swiping between them.
+    @ObservationIgnored var pageOrder: () -> [IslandTab] = { IslandTab.allCases }
+
+    /// The page beside the open one, or nil at either end.
+    func neighbour(_ step: Int) -> IslandTab? {
+        let pages = pageOrder()
+        guard step != 0, let i = pages.firstIndex(of: tab), pages.indices.contains(i + step) else { return nil }
+        return pages[i + step]
+    }
+
+    /// A two-finger swipe: the page follows the fingers, then the next one takes over or it springs back.
+    func swipePage(total: CGFloat, lastDelta: CGFloat, ended: Bool) {
+        guard ended else {
+            withAnimation(.interactiveSpring(response: 0.15)) {
+                pageDrag = PageSwipe.offset(total, canMove: neighbour(total < 0 ? 1 : -1) != nil)
+            }
+            return
+        }
+        let next = neighbour(PageSwipe.step(total, lastDelta: lastDelta))
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { pageDrag = 0 }
+        if let next { select(next) }
+    }
+
     func select(_ tab: IslandTab, animated: Bool = true) {
         guard tab != self.tab else { return }
+        let pages = pageOrder()
+        pageDirection = (pages.firstIndex(of: tab) ?? 0) >= (pages.firstIndex(of: self.tab) ?? 0) ? 1 : -1
         if animated {
-            withAnimation(settings.expandAnimation) { self.tab = tab }
+            withAnimation(settings.expandAnimation) { self.tab = tab; editingWidgets = false }
         } else {
             self.tab = tab
+            editingWidgets = false
         }
     }
 
@@ -277,7 +401,7 @@ final class IslandModel {
 
     func handleCompactClick() {
         if let alert {
-            expand(.click, tab: alert.tab)
+            if let onClick = alert.onClick { dismissAlert(); onClick() } else { expand(.click, tab: alert.tab) }
         } else if settings.clickToExpand {
             expand(.click)
         }
@@ -308,7 +432,7 @@ final class IslandModel {
         guard !isExpanded, alert == nil else { return }
         islandLog.info("hud \(event.title, privacy: .public) level=\(event.level ?? -1, privacy: .public)")
         hudTask?.cancel()
-        if hud == nil {
+        if hud == nil || hud?.pillView.side != event.pillView.side {
             withAnimation(settings.expandAnimation) { hud = event }
         } else {
             hud = event
@@ -363,7 +487,17 @@ final class IslandModel {
 
     func setHovering(_ hovering: Bool) {
         guard hovering != isHovering else { return }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { isHovering = hovering }
+        withAnimation(settings.morphAnimation) { isHovering = hovering }
+    }
+
+    /// A live slot's content changed width (new activity, "9:59" to "10:00"):
+    /// the island springs to hug it. Whole points, so sub-pixel text jitter never moves it.
+    func setLiveSlot(leading: Bool, width: CGFloat) {
+        let w = width.rounded(.up)
+        guard w != (leading ? liveSlots.leading : liveSlots.trailing) else { return }
+        withAnimation(settings.morphAnimation) {
+            if leading { liveSlots.leading = w } else { liveSlots.trailing = w }
+        }
     }
 }
 
@@ -378,8 +512,14 @@ struct HUDEvent: Equatable {
     var symbol: String
     var tint: Color = .white
     var title: String
-    /// 0...1 level bar, or nil for a text-only indicator.
+    /// 0...1 level bar, or nil to show the title.
     var level: Double?
-    /// Set for the Touch ID animation.
-    var auth: SystemAuth.Phase?
+    /// The level is a battery's: the title replaces the symbol and the bar becomes a battery (charging).
+    var battery = false
+
+    @MainActor var pillView: IslandPill {
+        guard let level else { return IslandPill(symbol: symbol, tint: tint, trailing: .word(title)) }
+        return battery ? IslandPill(symbol: symbol, label: title, tint: tint, trailing: .battery(Int((level * 100).rounded())))
+            : IslandPill(symbol: symbol, tint: tint, trailing: .level(level))
+    }
 }

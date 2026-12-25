@@ -31,6 +31,35 @@ enum ScreenLocator {
     }
 }
 
+/// Glance (tryglance.app): Face ID unlock that draws its own notch on the lock
+/// screen and plays an unlock animation in it. Stitchy yields that spot to it.
+enum Glance {
+    static let bundleID = "com.jonathan.glance"
+
+    @MainActor static var isInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil }
+
+    @MainActor static var pids: Set<pid_t> {
+        Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier))
+    }
+
+    @MainActor static var isRunning: Bool { !pids.isEmpty }
+
+    /// Glance's notch window is on screen. It sits above the lock-screen shield, far
+    /// above the menu bar; its settings window (layer 0) doesn't count. Owner and
+    /// layer from CGWindowList need no Screen Recording permission.
+    @MainActor static func notchOnScreen() -> Bool {
+        let owners = pids
+        guard !owners.isEmpty,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        let menuBar = Int(CGWindowLevelForKey(.mainMenuWindow))
+        return list.contains { w in
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, owners.contains(pid) else { return false }
+            return (w[kCGWindowLayer as String] as? Int ?? 0) > menuBar
+        }
+    }
+}
+
 extension NSScreen {
     var displayID: CGDirectDisplayID? {
         deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
@@ -76,6 +105,7 @@ enum SystemSettingsLink {
     static let microphone = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
     static let speech = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition")!
     static let bluetooth = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!
+    static let battery = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!
     static let loginItems = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!
 
     @MainActor
@@ -134,10 +164,11 @@ extension View {
             .environment(s.timers).environment(s.shelf).environment(s.downloads)
             .environment(s.notifier).environment(s.clipboard).environment(s.audio)
             .environment(s.privacy).environment(s.notes).environment(s.calendar)
-            .environment(s.aiUsage).environment(s.launcher)
+            .environment(s.aiUsage).environment(s.agentBridge).environment(s.agentRunner).environment(s.storage).environment(s.launcher)
             .environment(s.privateLock).environment(s.gate).environment(s.appleNotes)
             .environment(s.bluetooth).environment(s.drives).environment(s.controls).environment(s.lyrics)
             .environment(s.weather).environment(s.focus).environment(s.mirror).environment(s.queue).environment(s.mixer).environment(s.capture).environment(s.agents).environment(s.dictation)
+            .environment(s.meetings).environment(s.stocks).environment(s.brightness)
             .environment(s.extensions).environment(s.extensionData)
     }
 }

@@ -73,6 +73,15 @@ final class AppVolumeMixer {
         }
     }
 
+    nonisolated static func symbol(for name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("macbook") { return "laptopcomputer" }
+        if n.contains("airpods") && !n.contains("max") { return "earbuds" }
+        if ["airpods", "headphone", "beats", "headset"].contains(where: n.contains) { return "headphones" }
+        if ["display", "monitor", "hdmi", "tv"].contains(where: n.contains) { return "display" }
+        return "hifispeaker"
+    }
+
     /// Output devices (speakers, headphones, AirPlay, displays).
     func refreshOutputs() {
         let system = AudioObjectID(kAudioObjectSystemObject)

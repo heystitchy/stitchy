@@ -82,6 +82,8 @@ final class BatteryMonitor: NSObject {
     private(set) var snapshot = BatterySnapshot()
     private(set) var isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @ObservationIgnored var onEvent: ((ActivityEvent) -> Void)?
+    /// Plugged in: the level, shown as the slim charging bar beside the notch.
+    @ObservationIgnored var onCharging: ((Int) -> Void)?
     @ObservationIgnored private var source: CFRunLoopSource?
 
     func start() {
@@ -122,16 +124,23 @@ final class BatteryMonitor: NSObject {
         if new.isPluggedIn != old.isPluggedIn {
             onEvent?(ActivityEvent(
                 symbol: new.isPluggedIn ? "bolt.fill" : "battery.75percent",
-                tint: new.isPluggedIn ? .green : .white,
+                tint: new.percent <= 20 ? .red : new.isPluggedIn ? .green : .white,
                 title: new.isPluggedIn ? "Charging" : "On Battery",
                 detail: new.isPluggedIn ? new.adapterWatts.map { "\($0)W power adapter" } : new.timeText,
-                trailing: "\(new.percent)%", tab: .home
+                trailing: "\(new.percent)%", tab: .home,
+                // Plugging in shows the charging bar instead of a card; it still goes in the feed.
+                showsAlert: !new.isPluggedIn || onCharging == nil,
+                pill: true, battery: new.percent
             ))
-        } else if !new.isPluggedIn, let threshold = [20, 10].first(where: { new.percent <= $0 && old.percent > $0 }) {
+            if new.isPluggedIn { onCharging?(new.percent) }
+        } else if !new.isPluggedIn, [20, 10, 1].contains(where: { new.percent <= $0 && old.percent > $0 }) {
             onEvent?(ActivityEvent(
-                symbol: "battery.25percent", tint: threshold == 10 ? .red : .yellow,
-                title: "Low Battery", detail: new.timeText, trailing: "\(new.percent)%", tab: .home,
-                alertDuration: 4
+                symbol: "battery.25percent", tint: isLowPowerMode ? .yellow : .red,
+                title: "\(new.percent)% Battery",
+                detail: new.percent <= 1 ? "Your Mac will shut down soon" : isLowPowerMode ? "Low Power Mode is on" : "Click for Low Power Mode",
+                trailing: "\(new.percent)%", tab: .home, alertDuration: 6, battery: new.percent,
+                // Only an administrator may switch it, so this opens the setting.
+                onClick: { SystemSettingsLink.open(SystemSettingsLink.battery) }
             ))
         } else if new.isCharged, !old.isCharged {
             onEvent?(ActivityEvent(

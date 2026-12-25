@@ -51,7 +51,7 @@ enum AudioHAL {
 }
 
 /// Output volume, mute and output-device changes for the System HUD.
-/// Brightness is not included: macOS has no public API for it.
+/// Brightness lives in BrightnessMonitor.
 @MainActor @Observable
 final class AudioMonitor {
     enum Change: Equatable { case volume, mute, output }
@@ -106,6 +106,15 @@ final class AudioMonitor {
         guard muted != isMuted else { return }
         isMuted = muted
         onChange?(.mute)
+    }
+
+    /// Sets the output volume (0...1) on the default device, if it has a settable volume.
+    func setVolume(_ value: Float) {
+        guard let device else { return }
+        var addr = volumeAddr
+        var v = min(max(value, 0), 1)
+        guard AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(MemoryLayout<Float32>.size), &v) == noErr else { return }
+        volume = v
     }
 
     var volumeSymbol: String {

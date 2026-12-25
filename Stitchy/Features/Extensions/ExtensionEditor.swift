@@ -938,7 +938,7 @@ private struct AutomationCard: View {
 
     private func step<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 9.5, weight: .heavy)).tracking(0.8).foregroundStyle(Color.accentBlue)
+            Text(label).font(.system(size: 9.5, weight: .heavy)).tracking(0.8).foregroundStyle(Color.accentColor)
             content()
         }
     }

@@ -8,21 +8,28 @@ struct CompactIslandView: View {
     let notchWidth: CGFloat
     @Environment(AppSettings.self) private var settings
 
+    @Environment(IslandModel.self) private var model
+
     var body: some View {
         let primary = activities.first
         HStack(spacing: 0) {
-            HStack(spacing: 6) {
+            // Each slot reports its natural width; the island sizes itself to hug the wider one.
+            Group {
                 if let primary { ActivityGlyph(activity: primary, size: 18) }
             }
+            .fixedSize()
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { model.setLiveSlot(leading: true, width: $0) }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The notch itself stays empty, like the real hardware.
+            // The core stays empty, like the real hardware.
             Color.clear.frame(width: notchWidth - 20)
             Group {
                 if let primary { ActivityValue(activity: primary, compact: true) }
             }
+            .fixedSize()
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { model.setLiveSlot(leading: false, width: $0) }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, IslandGeometry.livePadding)
         .frame(maxHeight: .infinity)
     }
 }
@@ -49,19 +56,15 @@ struct ActivityGlyph: View {
             }
         case .download(let d):
             ZStack {
-                if let f = d.fraction { ProgressRing(fraction: f, color: .blue, lineWidth: 2.5) }
-                Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.blue)
+                if let f = d.fraction { ProgressRing(fraction: f, color: .accent, lineWidth: 2.5) }
+                Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.accent)
             }
             .frame(width: size - 2, height: size - 2)
         case .weather:
             Image(systemName: activity.symbol).symbolRenderingMode(.multicolor).font(.system(size: size * 0.7))
-        case .agent(_, let agent, _):
-            // The agent's own app icon from this Mac (nothing bundled); a symbol if it isn't installed.
-            if let icon = AppIcons.icon(agent.appName) {
-                Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit).frame(width: size + 2, height: size + 2)
-            } else {
-                Image(systemName: activity.symbol).font(.system(size: size * 0.65, weight: .semibold)).foregroundStyle(activity.tint)
-            }
+        case .agent(let status, let agent, _):
+            // The agent's mascot, acting out what it's doing (thinking or working).
+            AgentMascot(agent: agent, state: MascotState(status: status)).frame(width: size + 4, height: size + 4)
         case .camera, .microphone:
             Circle().fill(activity.tint).frame(width: 8, height: 8)
                 .overlay(Circle().fill(activity.tint.opacity(0.35)).frame(width: 14, height: 14))
@@ -113,7 +116,7 @@ struct ActivityValue: View {
                 if compact {
                     // A pulsing dot and how long the agent has been working.
                     HStack(spacing: 5) {
-                        LoadingRing(color: NSColor(Color.accentBlue), animating: !settings.reduceMotion).frame(width: 11, height: 11)
+                        LoadingRing(color: NSColor(Color.accent), animating: !settings.reduceMotion).frame(width: 11, height: 11)
                         TimelineView(.periodic(from: .timelineAnchor, by: 1)) { context in
                             Text(context.date.timeIntervalSince(started).clockStringFloor)
                         }
@@ -208,39 +211,60 @@ struct IslandBubble: View {
     @State private var hovering = false
 
     static let gap: CGFloat = 6
-    /// A touch taller than the island and nearly as wide as tall, so it reads round, not oval.
+    /// Snapshots never run the pop-in task: show the settled bubble.
+    private var shown: Bool { popped || SnapshotRenderer.isRendering }
+    /// A capsule as tall as the island and a little wider than tall.
     static func size(for g: IslandGeometry) -> CGSize {
-        let h = g.notchHeight + 4
-        return CGSize(width: g.style == .island ? h : h + 2, height: h)
+        CGSize(width: (g.notchHeight * 1.18).rounded(), height: g.notchHeight)
+    }
+
+    /// Timers draw a ring; a small symbol sits inside it so you can tell which timer it is.
+    private var ringSymbol: String? {
+        switch activity.kind {
+        case .countdown: "timer"
+        case .pomodoro: "brain.head.profile"
+        default: nil
+        }
     }
 
     var body: some View {
         let size = Self.size(for: geometry)
         let isIsland = geometry.style == .island
         ZStack {
-            Group {
-                if isIsland { Circle().fill(.black) }
-                else { NotchShape(shoulder: 5, bottomRadius: size.width * 0.48, topRadius: 0).fill(.black) }
+            Capsule().fill(.black)
+            Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 1)
+            ZStack {
+                if case .download(let d) = activity.kind {
+                    // An arrow over a little filling bar.
+                    VStack(spacing: size.height * 0.08) {
+                        Image(systemName: "arrow.down").font(.system(size: size.height * 0.3, weight: .bold))
+                        Capsule().fill(.white.opacity(0.25))
+                            .overlay(alignment: .leading) { Capsule().fill(.white).scaleEffect(x: d.fraction ?? 0.3, anchor: .leading) }
+                            .frame(width: size.height * 0.36, height: 2.5)
+                    }
+                    .foregroundStyle(.white)
+                } else if case .music = activity.kind {
+                    ActivityGlyph(activity: activity, size: size.height * 0.56)
+                } else {
+                    ActivityGlyph(activity: activity, size: size.height * (ringSymbol == nil ? 0.5 : 0.66))
+                }
+                if let ringSymbol {
+                    Image(systemName: ringSymbol).font(.system(size: size.height * 0.24, weight: .bold))
+                        .foregroundStyle(activity.tint)
+                }
             }
-            // Same fine grey hairline as the island; none along the screen edge in Notch style.
-            Group {
-                if isIsland { Circle().stroke(.white.opacity(0.11), lineWidth: 1) }
-                else { NotchShape(shoulder: 5, bottomRadius: size.width * 0.48, topRadius: 0).stroke(.white.opacity(0.11), lineWidth: 1) }
-            }
-            .mask(alignment: .bottom) { Rectangle().padding(.top, isIsland ? 0 : 2) }
-            ActivityGlyph(activity: activity, size: size.height * 0.5)
-                .scaleEffect(popped ? 1 : 0.4)
-                .opacity(popped ? 1 : 0)
-                .blur(radius: popped ? 0 : 2)
+                .scaleEffect(shown ? 1 : 0.4)
+                .opacity(shown ? 1 : 0)
+                .blur(radius: shown ? 0 : 2)
         }
         .frame(width: size.width, height: size.height)
         // The liquid neck back to the island; it thins to nothing once the bubble has budded off.
         .background(alignment: side > 0 ? .leading : .trailing) {
-            LiquidNeck(neck: attached ? 0.62 : 0)
+            LiquidNeck(neck: attached && !SnapshotRenderer.isRendering ? 0.62 : 0)
                 .fill(.black)
                 .frame(width: Self.gap + 12, height: size.height * (isIsland ? 0.8 : 0.9))
                 .offset(x: -side * (Self.gap + 6), y: isIsland ? 0 : -size.height * 0.05)
-                .opacity(attached ? 1 : 0)
+                .opacity(attached && !SnapshotRenderer.isRendering ? 1 : 0)
         }
         .scaleEffect(hovering ? 1.07 : 1, anchor: isIsland ? .center : .top)
         .contentShape(Rectangle())
@@ -256,6 +280,54 @@ struct IslandBubble: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(activity.title)
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A glance pill riding beside the closed island, as tall as it: the date on
+/// the left, the weather on the right. A notch-style wing hangs from the top edge.
+struct IslandWing: View {
+    /// -1 left of the island (date), +1 right (weather).
+    let side: CGFloat
+    let geometry: IslandGeometry
+    /// Space between the wing and the island's edge (more when a bubble sits there).
+    var push: CGFloat = IslandWing.gap
+    @Environment(WeatherService.self) private var weather
+    @State private var width: CGFloat = 0
+
+    static let gap: CGFloat = 5
+
+    var body: some View {
+        let h = geometry.notchHeight
+        let isIsland = geometry.style == .island
+        content
+            .font(.system(size: min(13, h * 0.42), weight: .semibold, design: .rounded))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, h * 0.42)
+            .frame(height: h)
+            .background {
+                let shape = UnevenRoundedRectangle(topLeadingRadius: isIsland ? h / 2 : 0, bottomLeadingRadius: h / 2,
+                                                   bottomTrailingRadius: h / 2, topTrailingRadius: isIsland ? h / 2 : 0, style: .continuous)
+                shape.fill(.black).overlay(shape.strokeBorder(.white.opacity(0.11), lineWidth: 1))
+            }
+            .fixedSize()
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+            // Pinned to the island's edge on its side, then slid fully outside it.
+            .offset(x: side * (width + push))
+            .opacity(width > 0 ? 1 : 0)
+    }
+
+    @ViewBuilder private var content: some View {
+        if side < 0 {
+            TimelineView(.everyMinute) { context in
+                Text(context.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            }
+        } else if let now = weather.current {
+            HStack(spacing: 5) {
+                Image(systemName: WeatherService.describe(now.code, isDay: now.isDay).symbol).symbolRenderingMode(.multicolor)
+                Text("\(Int(now.temperature.rounded()))°")
+            }
+        }
     }
 }
 
@@ -280,102 +352,6 @@ struct LiquidNeck: Shape {
         p.addQuadCurve(to: CGPoint(x: rect.minX, y: mid + end), control: CGPoint(x: rect.midX, y: mid + waist))
         p.closeSubpath()
         return p
-    }
-}
-
-/// Transient alert, e.g. "Charging 54%" or a new track.
-struct AlertIslandView: View {
-    let event: ActivityEvent
-    @State private var appeared = false
-    @Environment(AppSettings.self) private var settings
-
-    /// "54%" becomes a ring; anything else stays text.
-    private var percent: Double? {
-        guard let t = event.trailing, t.hasSuffix("%"), let v = Double(t.dropLast()) else { return nil }
-        return min(max(v / 100, 0), 1)
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Group {
-                if let artwork = event.artwork {
-                    ArtworkView(image: artwork, size: 32, radius: 8)
-                } else {
-                    SymbolIcon(name: event.symbol, size: 17)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(event.tint)
-                        .frame(width: 32, height: 32)
-                        .background(event.tint.opacity(0.16), in: Circle())
-                        .symbolEffect(.bounce, value: appeared)
-                }
-            }
-            .scaleEffect(appeared || settings.reduceMotion ? 1 : 0.6)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(event.title).font(DS.title).foregroundStyle(.white)
-                if let detail = event.detail, !detail.isEmpty {
-                    Text(detail).font(DS.caption).foregroundStyle(.white.opacity(0.6))
-                }
-            }
-            .lineLimit(1)
-            Spacer(minLength: 4)
-            if let trailing = event.trailing {
-                if let percent {
-                    ZStack {
-                        ProgressRing(fraction: percent, color: event.tint, lineWidth: 3)
-                        Text(trailing.dropLast()).font(DS.numerals(10)).foregroundStyle(.white)
-                    }
-                    .frame(width: 30, height: 30)
-                } else {
-                    Text(trailing).font(DS.numerals(15)).foregroundStyle(event.tint)
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 6)
-        .frame(maxHeight: .infinity)
-        .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { appeared = true } }
-    }
-}
-
-/// Volume / mute / output indicator. Symbol left of the notch, level right.
-struct HUDIslandView: View {
-    let event: HUDEvent
-    let notchWidth: CGFloat
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Group {
-                if let auth = event.auth {
-                    TouchIDGlyph(phase: auth, size: 14)
-                } else {
-                    SymbolIcon(name: event.symbol, size: 15)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(event.tint)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Color.clear.frame(width: notchWidth - 20)
-            Group {
-                if let level = event.level {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(.white.opacity(0.2))
-                            Capsule().fill(.white).frame(width: geo.size.width * min(max(level, 0), 1))
-                        }
-                    }
-                    .frame(width: 52, height: 5)
-                    .animation(.spring(response: 0.25, dampingFraction: 0.9), value: level)
-                } else {
-                    Text(event.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .padding(.horizontal, 14)
-        .frame(maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(event.title)
     }
 }
 

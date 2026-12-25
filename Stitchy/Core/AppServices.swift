@@ -7,7 +7,7 @@ import SwiftUI
 /// cost nothing at runtime.
 @MainActor @Observable
 final class AppServices {
-    @ObservationIgnored let settings = AppSettings()
+    @ObservationIgnored let settings = AppSettings(defaults: SnapshotRenderer.isRendering ? SnapshotRenderer.scratchDefaults : .standard)
     @ObservationIgnored let island: IslandModel
     @ObservationIgnored let feed = ActivityFeed()
     @ObservationIgnored let battery = BatteryMonitor()
@@ -32,10 +32,15 @@ final class AppServices {
     @ObservationIgnored let notifier = SystemNotifier()
     @ObservationIgnored let clipboard: ClipboardHistory
     @ObservationIgnored let audio = AudioMonitor()
+    @ObservationIgnored let brightness = BrightnessMonitor()
     @ObservationIgnored let privacy = PrivacyGuard()
-    @ObservationIgnored let notes = NotesStore()
+    @ObservationIgnored let notes = NotesStore(directory: SnapshotRenderer.isRendering ? FileManager.default.temporaryDirectory.appendingPathComponent("StitchySnapshots-\(UUID().uuidString)") : nil)
     @ObservationIgnored let calendar: CalendarService
     @ObservationIgnored let aiUsage = AIUsageMonitor()
+    @ObservationIgnored let agentBridge = AgentBridge()
+    @ObservationIgnored let agentRunner = AgentRunner()
+    @ObservationIgnored let storage = StorageService()
+    @ObservationIgnored private var openedForApproval = false
     @ObservationIgnored let launcher: Launcher
     @ObservationIgnored let gate: SensitiveGate
     @ObservationIgnored let privateLock: PrivateLock
@@ -43,6 +48,8 @@ final class AppServices {
     @ObservationIgnored let bluetooth = BluetoothMonitor()
     @ObservationIgnored let drives = DrivesMonitor()
     @ObservationIgnored let controls = SystemControls()
+    @ObservationIgnored lazy var meetings = MeetingControlManager(controls: controls)
+    @ObservationIgnored let stocks = StocksService()
     @ObservationIgnored let lyrics = LyricsService()
     @ObservationIgnored let weather: WeatherService
     @ObservationIgnored let focus: FocusService
@@ -70,6 +77,9 @@ final class AppServices {
         mirror = NotificationMirror(settings: settings)
         queue = QueueService(settings: settings)
         wire()
+        island.pageOrder = { [settings, extensions] in
+            IslandTab.visible(settings: settings, hasExtensions: extensions.extensions.contains(where: \.enabled))
+        }
     }
 
     func start() {
@@ -95,6 +105,7 @@ final class AppServices {
         settings.downloadsEnabled ? downloads.start() : downloads.stop()
         settings.clipboardEnabled ? clipboard.start() : clipboard.stop()
         settings.hudEnabled ? audio.start() : audio.stop()
+        settings.hudEnabled ? brightness.start() : brightness.stop()
         settings.privacyGuardEnabled ? privacy.start() : privacy.stop()
         settings.calendarEnabled ? calendar.start() : calendar.stop()
         settings.bluetoothEnabled ? bluetooth.start() : bluetooth.stop()
@@ -114,6 +125,10 @@ final class AppServices {
         if !settings.lyricsEnabled { lyrics.clear() }
         settings.weatherEnabled ? weather.start() : weather.stop()
         settings.mirrorEnabled ? mirror.start() : mirror.stop()
+        if settings.mirrorEnabled, settings.mirrorReadsMessagesDB != mirror.readsMessagesDatabase {
+            mirror.setMessagesDatabase(settings.mirrorReadsMessagesDB)
+        }
+        settings.meetingControlsEnabled ? meetings.start() : meetings.stop()
         if !settings.timerEnabled { timers.stopAll() }
         if settings.hotkeyEnabled {
             hotkey.register(settings.hotkey)
@@ -132,6 +147,12 @@ final class AppServices {
         if !SnapshotRenderer.isRendering { SystemAuth.removeLegacyFaceData() }
         SystemAuth.onPhase = { [weak self] in self?.island.showAuth($0) }
         battery.onEvent = { [weak self] in self?.post($0) }
+        focus.onChange = { [weak self] on in
+            self?.post(ActivityEvent(symbol: "moon.fill", tint: .indigo, title: "Do Not Disturb", detail: on ? "On" : "Off", tab: .home, recordsInFeed: false, pill: true))
+        }
+        battery.onCharging = { [weak self] percent in
+            self?.island.showHUD(HUDEvent(symbol: "bolt.fill", tint: percent <= 20 ? .red : .green, title: "Charging", level: Double(percent) / 100, battery: true), hold: 2.6)
+        }
         downloads.onEvent = { [weak self] in self?.post($0) }
         timers.onEvent = { [weak self] in self?.post($0) }
         calendar.onEvent = { [weak self] in self?.post($0) }
@@ -142,9 +163,10 @@ final class AppServices {
         mirror.onIncoming = { [weak self] item in
             guard let self else { return }
             let isCall = item.kind == .call
-            self.post(ActivityEvent(symbol: isCall ? "phone.fill" : "message.fill", tint: isCall ? .green : .blue,
-                                    title: item.title, detail: item.body ?? item.app, tab: .home,
-                                    recordsInFeed: false, alertDuration: isCall ? 12 : 4))
+            self.post(ActivityEvent(symbol: isCall ? "phone.fill" : "message.fill", tint: .green,
+                                    title: item.title, detail: isCall ? item.app : item.body ?? item.app, tab: .home,
+                                    recordsInFeed: false, alertDuration: isCall ? 12 : 4,
+                                    answer: item.canAccept && item.canDecline ? { [weak self] in self?.mirror.respond(item, accept: $0) } : nil))
         }
         hotkey.onPress = { [weak self] in
             guard let self else { return }
@@ -155,7 +177,7 @@ final class AppServices {
             guard let self else { return }
             guard self.settings.trackChangeAlerts else { return }
             self.post(ActivityEvent(
-                symbol: "music.note", tint: .accentBlue, title: track.title, detail: track.artist,
+                symbol: "music.note", tint: .accent, title: track.title, detail: track.artist,
                 artwork: artwork, tab: .music, recordsInFeed: false
             ))
         }
@@ -166,7 +188,7 @@ final class AppServices {
         }
         extensionAutomations.onAlert = { [weak self] alert, ext in
             guard let self else { return }
-            self.post(ActivityEvent(symbol: ext.icon == ExtIconImage.rocket ? "sparkles" : ext.icon, tint: .accentBlue, title: alert.title,
+            self.post(ActivityEvent(symbol: ext.icon == ExtIconImage.rocket ? "sparkles" : ext.icon, tint: .accent, title: alert.title,
                                     detail: alert.message.isEmpty ? ext.name : alert.message,
                                     artwork: ExtIconImage.alertArtwork(ext), tab: .extensions, alertDuration: 5))
             if alert.notify {
@@ -176,7 +198,7 @@ final class AppServices {
         }
         annotator.onSaved = { [weak self] url in
             self?.shelf.add([url])
-            self?.post(ActivityEvent(symbol: "pencil.tip.crop.circle", tint: .accentBlue, title: "Annotated copy saved", detail: url.lastPathComponent, tab: .shelf))
+            self?.post(ActivityEvent(symbol: "pencil.tip.crop.circle", tint: .accent, title: "Annotated copy saved", detail: url.lastPathComponent, tab: .shelf))
         }
         cameraMirror.onError = { [weak self] message in
             self?.post(ActivityEvent(symbol: "video.slash", tint: .orange, title: "Camera Mirror", detail: message, tab: .tools, recordsInFeed: false))
@@ -198,11 +220,24 @@ final class AppServices {
                                         : "\(build.scheme) · \(build.errors) error\(build.errors == 1 ? "" : "s")",
                 tab: .activity))
         }
+        // A permission request from Claude Code opens the island on the AI tab.
+        agentBridge.onRequest = { [weak self] _ in
+            guard let self, !self.island.isScreenLocked else { return }
+            if !self.island.isExpanded { self.openedForApproval = true }
+            self.island.expand(.click, tab: .agents)
+        }
+        // Closes again once answered, if the request is what opened it.
+        agentBridge.onAllResolved = { [weak self] in
+            guard let self, self.openedForApproval else { return }
+            self.openedForApproval = false
+            if self.island.isExpanded, self.island.tab == .agents { self.island.collapse() }
+        }
+        agentBridge.start()
         agents.onFinished = { [weak self] session in
             let took = Date().timeIntervalSince(session.started).clockStringFloor
-            self?.post(ActivityEvent(symbol: "checkmark.seal.fill", tint: .accentBlue, title: "\(session.agent.rawValue) finished",
-                                     detail: session.project.isEmpty ? "took \(took)" : "\(session.project) · took \(took)",
-                                     artwork: AppIcons.icon(session.agent.appName), tab: .activity))
+            self?.post(ActivityEvent(symbol: session.failed ? "exclamationmark.triangle.fill" : "checkmark.seal.fill", tint: session.failed ? .red : .accent, title: "\(session.agent.rawValue) \(session.failed ? "stopped with an error" : "finished")",
+                                     detail: session.failed ? session.status : session.project.isEmpty ? "took \(took)" : "\(session.project) · took \(took)",
+                                     mascot: session.agent, mascotState: session.failed ? .failed : .done, tab: .agents))
         }
         windowSnapper.onNeedsPermission = { [weak self] in
             self?.post(ActivityEvent(symbol: "rectangle.split.2x1", tint: .orange, title: "Allow Accessibility for snapping",
@@ -210,7 +245,7 @@ final class AppServices {
         }
         folderTracker.onNewFiles = { [weak self] urls in
             guard let self, self.shelf.add(urls) > 0 else { return }
-            self.post(ActivityEvent(symbol: "folder.fill", tint: .blue,
+            self.post(ActivityEvent(symbol: "folder.fill", tint: .accent,
                                     title: urls.count == 1 ? "New in \(self.folderTracker.folder?.lastPathComponent ?? "folder")" : "\(urls.count) new files",
                                     detail: urls.count == 1 ? urls[0].lastPathComponent : self.folderTracker.folder?.lastPathComponent, tab: .shelf,
                                     recordsInFeed: false))
@@ -222,7 +257,7 @@ final class AppServices {
         }
         shelf.onAdd = { [weak self] count in
             self?.post(ActivityEvent(
-                symbol: "tray.and.arrow.down.fill", tint: .blue,
+                symbol: "tray.and.arrow.down.fill", tint: .accent,
                 title: count == 1 ? "Added 1 file to Shelf" : "Added \(count) files to Shelf",
                 tab: .shelf, showsAlert: false
             ))
@@ -231,19 +266,25 @@ final class AppServices {
             guard let self, self.settings.hudEnabled else { return }
             let a = self.audio
             switch change {
+            case .mute where a.isMuted:
+                self.island.showHUD(HUDEvent(symbol: "speaker.slash.fill", tint: .red, title: "Muted"))
             case .volume, .mute:
                 self.island.showHUD(HUDEvent(symbol: a.volumeSymbol, title: a.isMuted ? "Muted" : a.outputName,
                                              level: a.isMuted ? 0 : Double(a.volume)))
             case .output:
-                self.island.showHUD(HUDEvent(symbol: "hifispeaker.fill", tint: .blue, title: a.outputName))
+                self.island.showHUD(HUDEvent(symbol: "hifispeaker.fill", tint: .accent, title: a.outputName))
             }
+        }
+        brightness.onChange = { [weak self] level in
+            guard let self, self.settings.hudEnabled else { return }
+            self.island.showHUD(HUDEvent(symbol: level < 0.3 ? "sun.min.fill" : "sun.max.fill", title: "Brightness", level: Double(level)))
         }
         privacy.onChange = { [weak self] camera, mic in
             guard let self, self.settings.privacyGuardEnabled else { return }
             if camera || mic {
                 self.post(ActivityEvent(symbol: camera ? "video.fill" : "mic.fill", tint: camera ? .green : .orange,
                                         title: camera ? "Camera Turned On" : "Microphone Turned On",
-                                        detail: "macOS doesn't say which app", tab: .home, alertDuration: 2.4))
+                                        detail: "On", tab: .home, alertDuration: 2.4, pill: true))
             }
         }
         launcher.actions = [

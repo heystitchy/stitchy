@@ -28,6 +28,22 @@ enum DevTool: String, CaseIterable, Identifiable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .base64Encode: "lock.doc"
+        case .base64Decode: "lock.open"
+        case .urlEncode, .urlDecode: "link"
+        case .jsonFormat: "curlybraces"
+        case .jsonMinify: "arrow.down.right.and.arrow.up.left"
+        case .hashes: "number"
+        case .jwt: "key"
+        case .timestamp: "clock"
+        case .uuid: "die.face.5"
+        case .color: "eyedropper"
+        case .qr: "qrcode"
+        }
+    }
+
     var placeholder: String {
         switch self {
         case .base64Decode: "Base64 text"
@@ -35,11 +51,50 @@ enum DevTool: String, CaseIterable, Identifiable {
         case .jsonFormat, .jsonMinify: "{\"json\": true}"
         case .jwt: "eyJhbGciOi…"
         case .timestamp: "Unix time (s or ms) or ISO date; empty = now"
-        case .uuid: "Press Run for a new UUID"
+        case .uuid: "Nothing to type"
         case .color: "#34C759, rgb(52,199,89) or hsl(135,59%,49%)"
         case .qr: "Text or link to encode"
         default: "Text"
         }
+    }
+
+    /// One tile in the Developer page. Tools that undo each other share a tile.
+    struct Family: Identifiable, Equatable {
+        let title: String
+        let symbol: String
+        let tools: [DevTool]
+        var id: String { title }
+    }
+
+    static let families: [Family] = [
+        .init(title: "JSON", symbol: "curlybraces", tools: [.jsonFormat, .jsonMinify]),
+        .init(title: "Base64", symbol: "textformat.123", tools: [.base64Encode, .base64Decode]),
+        .init(title: "URL", symbol: "link", tools: [.urlEncode, .urlDecode]),
+        .init(title: "JWT", symbol: "key.fill", tools: [.jwt]),
+        .init(title: "Time", symbol: "clock.fill", tools: [.timestamp]),
+        .init(title: "Color", symbol: "eyedropper.halffull", tools: [.color]),
+        .init(title: "Hash", symbol: "number", tools: [.hashes]),
+        .init(title: "UUID", symbol: "die.face.5.fill", tools: [.uuid]),
+        .init(title: "QR", symbol: "qrcode", tools: [.qr]),
+    ]
+
+    /// "Encode", "Minify": what tells the tools on one tile apart.
+    var direction: String { String(title.split(separator: " ").last ?? "") }
+
+    /// The tool that fits a pasted text, or nil when nothing about it is recognisable.
+    static func detect(_ input: String) -> DevTool? {
+        let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        if t.hasPrefix("eyJ"), t.split(separator: ".").count >= 2, case .text = decodeJWT(t) { return .jwt }
+        if t.hasPrefix("{") || t.hasPrefix("["), case .text = DevTool.jsonFormat.run(t) { return .jsonFormat }
+        if t.range(of: #"^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|(rgb|hsl)a?\(.+\))$"#, options: .regularExpression) != nil { return .color }
+        if t.range(of: #"^\d{10}(\d{3})?$"#, options: .regularExpression) != nil || ISO8601DateFormatter().date(from: t) != nil { return .timestamp }
+        if t.range(of: "%[0-9a-fA-F]{2}", options: .regularExpression) != nil, t.removingPercentEncoding != nil { return .urlDecode }
+        // Plain words are valid Base64 too, so it must look the part and decode to text.
+        if t.count >= 12, t.count % 4 == 0, t.range(of: #"^[A-Za-z0-9+/]+={0,2}$"#, options: .regularExpression) != nil,
+           t.contains(where: \.isUppercase), t.contains(where: { $0.isNumber || $0 == "=" }),
+           let data = base64Data(t), String(data: data, encoding: .utf8) != nil { return .base64Decode }
+        return nil
     }
 
     enum Output: Equatable { case text(String), error(String) }

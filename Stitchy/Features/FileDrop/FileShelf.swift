@@ -5,18 +5,19 @@ import ImageIO
 import PDFKit
 import Observation
 import QuickLookThumbnailing
+import QuickLookUI
 import UniformTypeIdentifiers
 
 /// Temporary holding area for dropped files.
 ///
 /// The shelf only stores *references* to files. Removing an item or clearing
-/// the shelf never touches the file on disk; nothing is ever moved, copied
-/// or deleted unless the user drags it somewhere themselves.
+/// the shelf never touches the file on disk. Actions write new files next to
+/// the originals; Rename is the only one that changes a file itself.
 @MainActor @Observable
-final class FileShelf: NSObject, NSSharingServiceDelegate {
+final class FileShelf: NSObject, NSSharingServiceDelegate, @preconcurrency QLPreviewPanelDataSource {
     struct Item: Identifiable, Hashable {
-        let id = UUID()
-        let url: URL
+        var id = UUID()
+        var url: URL
         /// Finder display name ("Calculator", not "Calculator.app").
         var name: String { FileManager.default.displayName(atPath: url.path) }
         /// Human-readable type ("PDF document", "Folder").
@@ -35,6 +36,101 @@ final class FileShelf: NSObject, NSSharingServiceDelegate {
     /// Outgoing AirDrop: macOS reports start and finish, not byte progress.
     private(set) var airDropInProgress: Int?
     @ObservationIgnored var onTransferEvent: ((ActivityEvent) -> Void)?
+
+    // MARK: What the files are, and what can be done with them
+
+    enum Kind { case image, pdf, video, archive, folder, app, other }
+
+    func kind(of item: Item) -> Kind {
+        if isPDF(item) { return .pdf }
+        if isZip(item) { return .archive }
+        if item.url.pathExtension.lowercased() == "app" { return .app }
+        if isFolder(item) { return .folder }
+        return isImage(item) ? .image : isVideo(item) ? .video : .other
+    }
+
+    enum Action: CaseIterable { case airDrop, unzip, cutOut, shrink, makePDF, copyText, zip, gather }
+
+    /// Only the actions that make sense for these files, most useful first.
+    nonisolated static func actions(for kinds: [Kind]) -> [Action] {
+        guard !kinds.isEmpty else { return [] }
+        let pages = kinds.filter { $0 == .image || $0 == .pdf }.count
+        return Action.allCases.filter { action in
+            switch action {
+            case .airDrop: true
+            case .unzip: kinds.contains(.archive)
+            case .cutOut: kinds.contains(.image)
+            case .shrink: kinds.contains { $0 == .image || $0 == .pdf || $0 == .video }
+            case .makePDF: kinds.contains(.image) || pages > 1
+            case .copyText: pages > 0
+            case .zip: kinds.contains { $0 != .archive }
+            case .gather: kinds.count > 1
+            }
+        }
+    }
+
+    /// A smaller copy of every image, PDF and video among them.
+    func shrink(_ selection: [Item]) async {
+        for item in selection where exists(item) {
+            switch kind(of: item) {
+            case .image: compressImage(item)
+            case .pdf: shrinkPDF(item)
+            case .video: await compressVideo(item)
+            default: break
+            }
+        }
+    }
+
+    /// Size of the files (folders and apps aren't measured).
+    func totalBytes(_ selection: [Item]) -> Int64 {
+        selection.reduce(0) { sum, item in
+            let v = try? item.url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
+            return sum + (v?.isDirectory == true ? 0 : Int64(v?.fileSize ?? 0))
+        }
+    }
+
+    /// Renames the file itself. Keeps the extension when none is typed, and never replaces another file.
+    @discardableResult
+    func rename(_ item: Item, to name: String) -> Bool {
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ext = item.url.pathExtension
+        guard !typed.isEmpty, !typed.contains("/"), !typed.contains(":"), !typed.hasPrefix("."),
+              let i = items.firstIndex(where: { $0.id == item.id }) else { return false }
+        let full = ext.isEmpty || typed.lowercased().hasSuffix("." + ext.lowercased()) ? typed : "\(typed).\(ext)"
+        guard full != item.url.lastPathComponent else { return true }
+        let target = item.url.deletingLastPathComponent().appendingPathComponent(full).standardizedFileURL
+        do {
+            try FileManager.default.moveItem(at: item.url, to: target)   // fails when the name is taken
+        } catch {
+            onTransferEvent?(ActivityEvent(symbol: "exclamationmark.triangle.fill", tint: .red, title: "Couldn't rename", detail: error.localizedDescription, tab: .shelf))
+            return false
+        }
+        items[i].url = target
+        thumbnails[item.url] = nil
+        icons[item.url] = nil
+        if pinned.remove(item.url) != nil {
+            pinned.insert(target)
+            UserDefaults.standard.set(pinned.map(\.path).sorted(), forKey: "data.shelfPinned")
+        }
+        return true
+    }
+
+    // MARK: Quick Look
+
+    @ObservationIgnored private var previewing: [URL] = []
+
+    func quickLook(_ selection: [Item]) {
+        previewing = selection.filter(exists).map(\.url)
+        guard !previewing.isEmpty, let panel = QLPreviewPanel.shared() else { return }
+        panel.dataSource = self
+        panel.reloadData()
+        panel.currentPreviewItemIndex = 0
+        panel.makeKeyAndOrderFront(nil)
+        panel.level = .popUpMenu   // above the island; ordering it front resets the level
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { previewing.count }
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! { previewing[index] as NSURL }
 
     /// Adds existing file URLs, skipping duplicates. Returns how many were added.
     @discardableResult
@@ -104,8 +200,8 @@ final class FileShelf: NSObject, NSSharingServiceDelegate {
     // MARK: Transform (always writes new files next to the originals)
 
     /// Combines the shelf's PDFs and images, in shelf order, into one new PDF.
-    func combineIntoPDF() {
-        let sources = items.filter { isImage($0) || $0.url.pathExtension.lowercased() == "pdf" }.map(\.url)
+    func combineIntoPDF(_ selection: [Item]? = nil) {
+        let sources = (selection ?? items).filter { isImage($0) || $0.url.pathExtension.lowercased() == "pdf" }.map(\.url)
         guard let first = sources.first else {
             onTransferEvent?(ActivityEvent(symbol: "doc.richtext", tint: .orange, title: "Add PDFs or images first", tab: .shelf))
             return
@@ -255,20 +351,20 @@ final class FileShelf: NSObject, NSSharingServiceDelegate {
     }
 
     /// Copies the shelf's files into a new folder beside the first one.
-    func gatherIntoFolder() {
-        let sources = items.map(\.url).filter { FileManager.default.fileExists(atPath: $0.path) }
+    func gatherIntoFolder(_ selection: [Item]? = nil) {
+        let sources = (selection ?? items).map(\.url).filter { FileManager.default.fileExists(atPath: $0.path) }
         guard let first = sources.first else { return }
         let folder = Self.uniqueURL(first.deletingLastPathComponent().appendingPathComponent("Gathered Files"))
         let copied = Self.copy(sources, into: folder, createFolder: true)
         if copied > 0 { add([folder]) }
-        onTransferEvent?(ActivityEvent(symbol: "folder.fill.badge.plus", tint: .blue, title: copied > 0 ? "Gathered \(copied) files" : "Couldn't gather files",
+        onTransferEvent?(ActivityEvent(symbol: "folder.fill.badge.plus", tint: .accent, title: copied > 0 ? "Gathered \(copied) files" : "Couldn't gather files",
                                        detail: copied > 0 ? "\(folder.lastPathComponent) (copies; originals stay put)" : nil, tab: .shelf))
     }
 
     /// Copies dropped files into a folder on the shelf.
     func copy(_ urls: [URL], intoFolder folder: Item) {
         let n = Self.copy(urls, into: folder.url, createFolder: false)
-        onTransferEvent?(ActivityEvent(symbol: "folder.fill", tint: .blue, title: n > 0 ? "Copied \(n) to \(folder.name)" : "Couldn't copy", tab: .shelf))
+        onTransferEvent?(ActivityEvent(symbol: "folder.fill", tint: .accent, title: n > 0 ? "Copied \(n) to \(folder.name)" : "Couldn't copy", tab: .shelf))
     }
 
     /// Returns how many were copied. Never overwrites: name clashes get " 2".
@@ -411,7 +507,7 @@ final class FileShelf: NSObject, NSSharingServiceDelegate {
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
         airDropInProgress = nil
         onTransferEvent?(ActivityEvent(symbol: "stitchy.airdrop", tint: .blue, title: "AirDrop Sent",
-                                       detail: items.count == 1 ? "1 item" : "\(items.count) items", tab: .shelf))
+                                       detail: items.count == 1 ? "1 item" : "\(items.count) items", trailingSymbol: "checkmark.circle", tab: .shelf, pill: true))
     }
 
     func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {

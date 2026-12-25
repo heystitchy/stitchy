@@ -2,6 +2,62 @@
 
 All notable changes to Stitchy. Dates are in UTC.
 
+## Unreleased
+
+### Added
+- Swipe sideways with two fingers to move between the island's pages.
+- **Shelf:** click files to pick them; the buttons underneath act on your picks.
+- **Files:** files show as themselves, without cards: pictures in their own shape, documents as pages. Quick Look, Rename,
+  and one handle that drags every file out together. The buttons underneath follow the files: Cut Out for pictures, Unzip
+  for archives, Shrink for images, PDFs and videos.
+- **Clipboard:** point at a copy to see all of it, click to copy it, or drag it out. Copy a color as HEX, RGB or HSL, and
+  text in another case or on one line.
+- **Tools:** larger calculator keys; Developer tools as tiles, with the right one picked when you paste; Translate shows both
+  languages side by side, translates as you type and can swap them.
+- **Notes:** Markdown is styled as you type, lists continue on Return, boxes tick with a click, and buttons add checklists,
+  lists, headings and bold. An unfinished new note is kept when the island closes.
+- **Launcher:** an icon grid of your apps and actions, with arrow keys in every direction.
+- **Timer:** turn the dial to set minutes.
+- **Stopwatch:** a sweeping dial, and laps as bars that mark the fastest and slowest.
+- **Focus:** the whole cycle as a timeline, focus time for the week, and length buttons in the ring.
+  Focus is white everywhere instead of red.
+- **Music page:** a simpler layout. A thick position bar with the times beside it, larger playback buttons, and the lyrics
+  line below. The button on the right opens volume and speakers; shuffle and repeat are on the Up Next page. Point at the
+  cover for the floating player.
+- **Floating player:** a new look. The cover fills the player and melts into its colors, with lyrics,
+  Playing Next, the artist and the sound output one click away. Swipe with two fingers to skip.
+- **Storage:** the disk as one bar, with Clean Up, Big Files and Apps as pages of their own.
+- **Home editor:** choose and arrange widgets in one place. The board sits above a gallery of live previews
+  with search. Click to add or remove, or drag a widget to the exact spot; drag it off the
+  board to remove it, or onto another widget to swap when Home is full.
+- **AI:** redesigned as one page. The session at work sits on top with its steps as a row of icons, and rings
+  below show what's left of your Claude and Codex plans. Click any part to open it.
+- **AI:** follows 16 agents: Claude Code, Codex, Cursor, Antigravity, OpenCode, Gemini CLI, Copilot CLI,
+  Factory Droid, Goose, Cline, Kiro, Qwen Code, Devin, Grok, Pi and Hermes.
+- **AI:** reply to an agent that has finished, and start new tasks: pick the agent, the project and whether it may
+  edit files. Stitchy runs the agent's own command-line tool and never turns its permission checks off.
+- **Mascots** act out what an agent does. Clawd types, thinks, dances, meditates and more, with the animations in your
+  own Claude app; Codey dances, somersaults, reads, searches with a
+  magnifying glass, takes coffee breaks and ends up tangled in cables when something fails; other agents get a small robot in their color. It snows on them in winter.
+- **Weather:** an animated sky, and hovering an hour shows its conditions.
+- **Calculator:** x², x³, 1/x and 10ˣ; the scientific keys open beside the number pad.
+
+### Changed
+- Alerts look like the iPhone's: a slim pill for volume, brightness, charging, AirPods, Bluetooth, Do Not Disturb, mute and AirDrop, and a tall
+  card for low battery (with its pulse), calls (with Decline and Accept), timers, events and files. Low battery also warns at
+  1%, and clicking it opens the Low Power Mode setting.
+- The island's accent is white instead of blue. Blue stays as a tint you can pick for the island or a widget.
+- **Timer** has the same tab bar as Tools and Files.
+- Opening lyrics or the queue in the floating player no longer makes it jump or draws text over its buttons.
+- Pages blur, slide and resize as one movement, and their contents arrive one after another.
+- **Activity** shows live work (agents, downloads, timers) above recent events you can dismiss.
+- Home widgets are shorter, so the open island covers less of the screen.
+- Home widgets fill their space at the same size: larger text, thicker bars and rings, less empty room. The music widgets have
+  the Music page's thick bar, which you can drag, and its big buttons; the larger ones add Up Next and speakers.
+- **Developer** tools are a list instead of a menu.
+- Extensions show a placeholder while loading and offer Try Again when they fail.
+- The small Weather widget no longer cuts off its first and last lines.
+
 ## 1.3.0 (2026-12-03)
 
 ### Added

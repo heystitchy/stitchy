@@ -4,11 +4,15 @@ import SwiftUI
 /// Timers page: a "New timer" well, running timers, stopwatch and Focus.
 struct TimersView: View {
     enum Mode: Hashable { case timers, stopwatch, focus }
-    @State private var mode: Mode = .timers
+    @State private var mode: Mode
+
+    init(mode: Mode = .timers) { _mode = State(initialValue: mode) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Segmented(options: [(.timers, "Timers"), (.stopwatch, "Stopwatch"), (.focus, "Focus")], selection: $mode)
+            IconTabs(tabs: [.init(value: .timers, title: "Timers", symbol: "timer"),
+                            .init(value: .stopwatch, title: "Stopwatch", symbol: "stopwatch.fill"),
+                            .init(value: .focus, title: "Focus", symbol: "brain.head.profile")], selection: $mode)
             Group {
                 switch mode {
                 case .timers: CountdownsView()
@@ -19,29 +23,6 @@ struct TimersView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .transition(.blurReplace)
         }
-    }
-}
-
-/// Fixed-width capsule action used on the Timers pages.
-struct ActionCapsule: View {
-    var title: String
-    var tint: Color
-    var prominent = false
-    var action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 78, height: 28)
-                .foregroundStyle(tint)
-                .background(Capsule().fill(tint.opacity(prominent ? 0.26 : 0.14)))
-                .opacity(isEnabled ? 1 : 0.4)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(title)
     }
 }
 
@@ -70,13 +51,40 @@ struct ClockButton: View {
     }
 }
 
+/// A wide pill for a timer page's main action (filled) or the one beside it.
+struct ClockPill: View {
+    var title: String
+    var symbol: String
+    var fill: Color = .white.opacity(0.11)
+    var label: Color = .white
+    var action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity).frame(height: 32)
+                .foregroundStyle(label)
+                .background(Capsule().fill(fill).brightness(hovering && isEnabled ? 0.06 : 0))
+                .opacity(isEnabled ? 1 : 0.4)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { h in withAnimation(Interaction.spring) { hovering = h } }
+    }
+}
+
 /// Light, monospaced digits, like Clock.
-private func clockDigits(_ text: String, size: CGFloat) -> some View {
+func clockDigits(_ text: String, size: CGFloat) -> some View {
     Text(text)
         .font(.system(size: size, weight: .light).monospacedDigit())
         .contentTransition(.numericText(countsDown: true))
 }
 
+/// New-timer dial, presets and Start on the left; running timers on the right.
 private struct CountdownsView: View {
     @Environment(TimerStore.self) private var store
     @Environment(AppSettings.self) private var settings
@@ -84,191 +92,166 @@ private struct CountdownsView: View {
     private let presets = [1, 3, 5, 10, 15, 25, 45, 60]
 
     var body: some View {
-        HStack(alignment: .top, spacing: DS.Space.m) {
-            VStack(spacing: DS.Space.s) {
-                HStack(spacing: DS.Space.s) {
-                    IconButton(symbol: "minus", size: 10, diameter: 24, help: "One minute less") { minutes = max(1, minutes - 1) }
-                    clockDigits(TimeInterval(minutes * 60).clockString, size: 34)
-                        .frame(maxWidth: .infinity)
-                    IconButton(symbol: "plus", size: 10, diameter: 24, help: "One minute more") { minutes = min(720, minutes + 1) }
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
+        HStack(alignment: .center, spacing: 14) {
+            MinuteDial(minutes: $minutes)
+                .frame(width: 122, height: 122).cascade(0)
+            VStack(spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 5), count: 4), spacing: 5) {
                     ForEach(presets, id: \.self) { m in
                         Button { withAnimation(.snappy) { minutes = m } } label: {
-                            Text(m < 60 ? "\(m)m" : "1h")
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                .frame(maxWidth: .infinity).frame(height: 20)
-                                .foregroundStyle(minutes == m ? Color.clockOrange : .white.opacity(0.85))
-                                .background(Capsule().fill(minutes == m ? Color.clockOrange.opacity(0.24) : .white.opacity(0.08)))
-                                .contentShape(Capsule())
+                            Text(m < 60 ? "\(m)" : "1h")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .frame(width: 30, height: 30)
+                                .foregroundStyle(minutes == m ? .black : .white.opacity(0.85))
+                                .background(Circle().fill(minutes == m ? Color.white : .white.opacity(0.08)))
+                                .contentShape(Circle())
                         }
                         .buttonStyle(PressableStyle())
+                        .accessibilityLabel(m < 60 ? "\(m) minutes" : "1 hour")
                     }
                 }
-                Button {
+                ClockPill(title: "Start", symbol: "play.fill", fill: .clockOrange, label: .black) {
                     withAnimation(.snappy) { _ = store.addCountdown(seconds: TimeInterval(minutes * 60)) }
-                } label: {
-                    Label("Start", systemImage: "play.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity).frame(height: 28)
-                        .foregroundStyle(.green)
-                        .background(Capsule().fill(Color.green.opacity(0.24)))
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(PressableStyle())
             }
-            .frame(width: 180)
-            .well(padding: 10)
+            .frame(width: 135).cascade(1)
 
-            VStack(alignment: .leading, spacing: 0) {
-                SectionLabel("Running").padding(.bottom, 4)
+            Group {
                 if store.countdowns.isEmpty {
-                    Text("Start as many timers as you like.")
-                        .font(DS.caption).foregroundStyle(Color.tertiaryText)
+                    VStack(spacing: 4) {
+                        Image(systemName: "timer").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.tertiaryText)
+                        Text("No timers running").font(DS.caption).foregroundStyle(Color.tertiaryText)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     IslandScroll(axis: .vertical) {
-                        VStack(spacing: 0) {
-                            ForEach(store.countdowns, id: \.id) { timer in
-                                CountdownRow(timer: timer)
-                                if timer.id != store.countdowns.last?.id { Divider().overlay(.white.opacity(0.08)) }
+                        VStack(spacing: 6) {
+                            ForEach(store.countdowns, id: \.id) {
+                                CountdownRow(timer: $0).transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
                             }
                         }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear { minutes = max(1, Int(settings.timerDuration / 60)) }
     }
 }
 
+/// A ring you turn: the knob follows the pointer round, a click of the trackpad per minute,
+/// and going past the top starts another hour.
+private struct MinuteDial: View {
+    @Binding var minutes: Int
+    @Environment(AppSettings.self) private var settings
+    /// Where the pointer was on the ring, and the exact minutes turned to so far.
+    @State private var grip: (angle: Double, minutes: Double)?
+    @State private var hovering = false
+
+    var body: some View {
+        let turn = minutes % 60 == 0 ? 1 : Double(minutes % 60) / 60
+        GeometryReader { geo in
+            let size = geo.size.width, centre = CGPoint(x: size / 2, y: size / 2)
+            ZStack {
+                ForEach(0..<60, id: \.self) { m in
+                    let lit = Double(m) < turn * 60
+                    Capsule().fill(lit ? Color.clockOrange : .white.opacity(m % 5 == 0 ? 0.3 : 0.13))
+                        .frame(width: 2, height: m % 5 == 0 ? 9 : 6)
+                        .offset(y: -(size / 2 - 5))
+                        .rotationEffect(.degrees(Double(m) * 6))
+                }
+                Circle().fill(.white).frame(width: grip == nil ? 13 : 17)
+                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                    .offset(y: -(size / 2 - 5))
+                    .rotationEffect(.degrees(turn * 360))
+                    .scaleEffect(hovering || grip != nil ? 1 : 0.94)
+                VStack(spacing: -1) {
+                    clockDigits(TimeInterval(minutes * 60).clockString, size: 25)
+                    TimelineView(.periodic(from: .timelineAnchor, by: 30)) { context in
+                        Text("ends \(context.date.addingTimeInterval(TimeInterval(minutes * 60)).formatted(date: .omitted, time: .shortened))")
+                            .font(.system(size: 9, weight: .medium)).foregroundStyle(Color.secondaryText)
+                    }
+                }
+            }
+            .frame(width: size, height: size)
+            .animation(grip == nil ? .spring(response: 0.38, dampingFraction: 0.78) : nil, value: minutes)
+            .animation(Interaction.spring, value: grip == nil)
+            .animation(Interaction.spring, value: hovering)
+            .contentShape(Circle())
+            .onHover { hovering = $0 }
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { g in
+                    let angle = Self.angle(g.location, centre)
+                    let last = grip ?? (Self.angle(g.startLocation, centre), Double(minutes))
+                    let turned = min(720, max(1, last.minutes + Self.shortest(from: last.angle, to: angle) / 6))
+                    grip = (angle, turned)
+                    let next = Int(turned.rounded())
+                    if next != minutes { minutes = next; Haptics.tap(settings.haptics) }
+                }
+                .onEnded { _ in grip = nil })
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Timer length")
+        .accessibilityValue("\(minutes) minutes")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: minutes = min(720, minutes + 1)
+            case .decrement: minutes = max(1, minutes - 1)
+            @unknown default: break
+            }
+        }
+    }
+
+    /// Degrees clockwise from the top.
+    private static func angle(_ p: CGPoint, _ c: CGPoint) -> Double { atan2(p.x - c.x, c.y - p.y) * 180 / .pi }
+    /// The short way round, so crossing the top carries on instead of jumping back an hour.
+    private static func shortest(from a: Double, to b: Double) -> Double { (b - a + 540).truncatingRemainder(dividingBy: 360) - 180 }
+}
+
 private struct CountdownRow: View {
     let timer: TimerService
     @Environment(TimerStore.self) private var store
+    @State private var hovering = false
 
     var body: some View {
         TimelineView(.periodic(from: .timelineAnchor, by: timer.isRunning ? 1 : 3600)) { context in
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 0) {
-                    clockDigits(timer.phase == .finished ? "0:00" : timer.remaining(at: context.date).clockString, size: 22)
-                        .foregroundStyle(timer.phase == .finished ? Color.clockOrange : .white.opacity(timer.isPaused ? 0.5 : 1))
-                    Text(timer.phase == .finished ? "\(timer.label) · Done" : timer.label)
-                        .font(DS.caption).foregroundStyle(Color.secondaryText)
-                }
-                Spacer(minLength: 4)
+            HStack(spacing: 8) {
                 ZStack {
-                    ProgressRing(fraction: timer.phase == .idle ? 1 : timer.fraction(at: context.date), color: Color.clockOrange, lineWidth: 2.5)
+                    ProgressRing(fraction: timer.phase == .idle ? 1 : timer.fraction(at: context.date), color: Color.clockOrange, lineWidth: 3)
                     Group {
                         switch timer.phase {
-                        case .running: Button { timer.pause() } label: { Image(systemName: "pause.fill") }
-                        case .paused: Button { timer.resume() } label: { Image(systemName: "play.fill") }
-                        case .finished, .idle: Button { timer.start() } label: { Image(systemName: "arrow.clockwise") }
+                        case .running: Button { timer.pause() } label: { Image(systemName: "pause.fill") }.help("Pause")
+                        case .paused: Button { timer.resume() } label: { Image(systemName: "play.fill") }.help("Resume")
+                        case .finished, .idle: Button { timer.start() } label: { Image(systemName: "arrow.clockwise") }.help("Restart")
                         }
                     }
                     .buttonStyle(.plainHit)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color.clockOrange)
                 }
-                .frame(width: 34, height: 34)
+                .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 0) {
+                    clockDigits(timer.phase == .finished ? "0:00" : timer.remaining(at: context.date).clockString, size: 18)
+                        .foregroundStyle(timer.phase == .finished ? Color.clockOrange : .white.opacity(timer.isPaused ? 0.5 : 1))
+                    Text(timer.phase == .finished ? "\(timer.label) · Done" : timer.label)
+                        .font(DS.caption).foregroundStyle(Color.secondaryText).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .overlay(alignment: .topTrailing) {
                 Button { withAnimation(.snappy) { store.remove(timer) } } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.secondaryText)
-                        .frame(width: 26, height: 26).modifier(CircleBackground(filled: false, tint: .white, hovering: false))
-                }
-                .buttonStyle(PressableStyle())
-                .help("Cancel timer")
+                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.secondaryText)
+                            .frame(width: 18, height: 18).background(Circle().fill(.white.opacity(0.12)))
+                    }
+                    .buttonStyle(PressableStyle())
+                    .padding(4)
+                    .help("Cancel timer")
+                    .accessibilityLabel("Cancel timer")
+                    .opacity(hovering ? 1 : 0)  // still reachable by VoiceOver
             }
-            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.06)))
         }
-    }
-}
-
-private struct StopwatchView: View {
-    @Environment(TimerStore.self) private var store
-
-    var body: some View {
-        let sw = store.stopwatch
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: DS.Space.m) {
-                TimelineView(.periodic(from: .timelineAnchor, by: sw.isRunning ? 0.05 : 3600)) { context in
-                    clockDigits(Self.format(sw.elapsed(at: context.date)), size: 34)
-                }
-                HStack(spacing: DS.Space.s) {
-                    if sw.isRunning {
-                        ClockButton(title: "Lap", tint: .white, size: 50) { sw.lap() }
-                        Spacer(minLength: 0)
-                        ClockButton(title: "Stop", tint: .red, size: 50) { sw.pause() }
-                    } else {
-                        ClockButton(title: "Reset", tint: .white, size: 50) { withAnimation(.snappy) { sw.reset() } }
-                            .disabled(!sw.isActive)
-                        Spacer(minLength: 0)
-                        ClockButton(title: "Start", tint: .green, size: 50) { sw.start() }
-                    }
-                }
-            }
-            .padding(.top, DS.Space.s)
-            .frame(width: 200)
-            .well(padding: 10)
-            IslandScroll(axis: .vertical) {
-                VStack(spacing: 0) {
-                    ForEach(Array(sw.laps.enumerated()), id: \.offset) { index, lap in
-                        HStack {
-                            Text("Lap \(sw.laps.count - index)")
-                            Spacer()
-                            Text(Self.format(lap)).monospacedDigit()
-                        }
-                        .font(.system(size: 12))
-                        .padding(.vertical, 5)
-                        Divider().overlay(.white.opacity(0.08))
-                    }
-                    if sw.laps.isEmpty {
-                        Text("Laps appear here.").font(DS.caption).foregroundStyle(Color.tertiaryText).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-        }
-    }
-
-    static func format(_ t: TimeInterval) -> String {
-        let cs = Int((t * 100).rounded(.down)) % 100
-        return t.clockStringFloor + String(format: ".%02d", cs)
-    }
-}
-
-private struct FocusView: View {
-    @Environment(TimerStore.self) private var store
-
-    var body: some View {
-        let p = store.pomodoro
-        let timer = p.timer
-        HStack(spacing: 22) {
-            TimelineView(.periodic(from: .timelineAnchor, by: timer.isRunning ? 1 : 3600)) { context in
-                ZStack {
-                    ProgressRing(fraction: timer.phase == .idle ? 1 : timer.fraction(at: context.date), color: p.phase.tint, lineWidth: 5)
-                    VStack(spacing: 0) {
-                        clockDigits(timer.phase == .finished ? "0:00" : timer.remaining(at: context.date).clockString, size: 26)
-                        Text(p.phase.title).font(DS.caption).foregroundStyle(p.phase.tint)
-                    }
-                }
-                .frame(width: 118, height: 118)
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 5) {
-                    ForEach(0..<p.sessionsPerCycle, id: \.self) { i in
-                        Circle().fill(i < p.cycleCount ? Color.red : .white.opacity(0.15)).frame(width: 7, height: 7)
-                    }
-                    Text("\(p.todayFocusCount) today").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.secondaryText).padding(.leading, 4)
-                }
-                HStack(spacing: DS.Space.s) {
-                    ActionCapsule(title: "Skip", tint: .white) { p.skip() }
-                    switch timer.phase {
-                    case .running: ActionCapsule(title: "Pause", tint: Color.clockOrange, prominent: true) { timer.pause() }
-                    case .paused: ActionCapsule(title: "Resume", tint: .green, prominent: true) { timer.resume() }
-                    case .idle, .finished: ActionCapsule(title: "Start", tint: .green, prominent: true) { p.start() }
-                    }
-                }
-                Button("Reset cycle") { p.reset() }
-                    .buttonStyle(.plainHit).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color.tertiaryText)
-            }
-            Spacer(minLength: 0)
-        }
+        .onHover { hovering = $0 }
     }
 }

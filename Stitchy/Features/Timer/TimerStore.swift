@@ -17,7 +17,8 @@ final class Stopwatch {
     var isActive: Bool { isRunning || accumulated > 0 }
 
     func elapsed(at date: Date? = nil) -> TimeInterval {
-        accumulated + (startedAt.map { (date ?? now()).timeIntervalSince($0) } ?? 0)
+        // A view's timeline date can trail the start by a moment; never report negative time.
+        accumulated + max(0, startedAt.map { (date ?? now()).timeIntervalSince($0) } ?? 0)
     }
 
     func start() { if startedAt == nil { startedAt = now() } }
@@ -35,6 +36,12 @@ final class Stopwatch {
         accumulated = 0
         laps.removeAll()
     }
+
+    /// Sample laps for snapshots.
+    func loadPreview(elapsed: TimeInterval, laps: [TimeInterval]) {
+        accumulated = elapsed
+        self.laps = laps
+    }
 }
 
 /// Pomodoro: focus sessions alternating with short and long breaks.
@@ -50,7 +57,7 @@ final class Pomodoro {
             case .longBreak: "Long Break"
             }
         }
-        var tint: Color { self == .focus ? .red : .mint }
+        var tint: Color { self == .focus ? .accent : .mint }
     }
 
     struct Session: Codable, Identifiable, Sendable {
@@ -81,6 +88,38 @@ final class Pomodoro {
     }
 
     var sessionsPerCycle: Int { Int(settings?.sessionsPerLongBreak ?? 4) }
+
+    /// Every step of a cycle: a break after each session, the last one long.
+    static func cycle(sessions: Int) -> [Phase] {
+        (0..<max(1, sessions)).flatMap { [.focus, $0 == max(1, sessions) - 1 ? .longBreak : .shortBreak] }
+    }
+
+    /// Where we are in `cycle`.
+    var step: Int {
+        switch phase {
+        case .focus: cycleCount * 2
+        case .shortBreak: max(1, cycleCount * 2 - 1)   // skipping the first session doesn't count it
+        case .longBreak: max(1, sessionsPerCycle) * 2 - 1
+        }
+    }
+
+    /// Minutes of finished focus on each of the last seven days, today last.
+    func week(ending today: Date = Date(), calendar: Calendar = .current) -> [(date: Date, minutes: Double)] {
+        (0..<7).reversed().compactMap { back in
+            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
+            let sessions = history.filter { $0.phase == .focus && calendar.isDate($0.completedAt, inSameDayAs: day) }
+            return (day, sessions.reduce(0) { $0 + $1.minutes })
+        }
+    }
+
+    /// Picks up a length changed in Settings, unless a session is under way.
+    func refreshLength() { if timer.phase == .idle { configure(phase) } }
+
+    /// Sample sessions for snapshots (not saved).
+    func loadPreview(_ sessions: [Session], cycleCount: Int) {
+        history = sessions
+        self.cycleCount = cycleCount
+    }
 
     func minutes(for phase: Phase) -> Double {
         switch phase {

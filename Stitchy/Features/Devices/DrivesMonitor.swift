@@ -45,7 +45,7 @@ final class DrivesMonitor: NSObject {
         let before = Set(drives.map(\.id))
         drives = Self.removableVolumes()
         for d in drives where !before.contains(d.id) {
-            onEvent?(ActivityEvent(symbol: "externaldrive.fill", tint: .blue, title: d.name, detail: "Drive connected", tab: .home))
+            onEvent?(ActivityEvent(symbol: "externaldrive.fill", tint: .accent, title: d.name, detail: "Drive connected", tab: .home))
         }
     }
 

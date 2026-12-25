@@ -10,45 +10,35 @@ struct ExpandedIslandView: View {
     var body: some View {
         let geometry = model.geometry
         VStack(spacing: IslandGeometry.headerSpacing) {
-            IslandHeader(showsTitle: !model.isScreenLocked)
+            IslandHeader(showsTabs: geometry.showsTabBar)
                 .frame(height: IslandGeometry.headerHeight)
-                .modifier(Rise(shown: appeared, delay: 0.04))
+                .zIndex(1)   // the More dropdown hangs over the page
             page
-                .modifier(Rise(shown: appeared, delay: 0.1))
                 .id(currentTab)
-                // New pages slide in from the side of the tab you moved toward.
-                .transition(.asymmetric(
-                    insertion: AnyTransition(.blurReplace).combined(with: .offset(x: slideDirection * 22)),
-                    removal: AnyTransition(.blurReplace).animation(.easeIn(duration: 0.12))))
+                // Doesn't run on opening: the page arrives with the island around it. A page whose
+                // outermost view sets its own transition replaces this one.
+                .transition(PageMove.transition)
+                .offset(x: model.pageDrag)
+                .opacity(1 - min(abs(model.pageDrag) / 260, 0.5))
+                .environment(\.cascades, appeared)
                 .frame(maxWidth: .infinity)
                 // Lyrics / Up Next grow the island; the page must grow with it or the bottom stays empty.
-                .frame(height: currentTab.contentHeight + (currentTab == .music ? geometry.extraHeight : 0), alignment: .top)
-            if geometry.showsTabBar {
-                IslandTabBar()
-                    .padding(.top, IslandGeometry.tabBarGap - IslandGeometry.headerSpacing)
-            }
+                .frame(height: geometry.pageHeight(for: currentTab), alignment: .top)
         }
-        .padding(.top, geometry.expandedTopPadding)
-        .padding(.horizontal, 18)
+        .padding(.top, geometry.expandedTopPadding(for: currentTab))
+        .padding(.horizontal, IslandGeometry.pagePadding)
         .padding(.bottom, IslandGeometry.bottomPadding)
-        .frame(width: geometry.expandedWidth, alignment: .top)
+        .frame(width: geometry.contentWidth(for: currentTab), alignment: .top)
         .foregroundStyle(.white)
-        .onAppear { shownTab = currentTab; appeared = model.isExpanded }
-        // Pre-built while hovering: the stagger waits until the island actually opens.
+        .onAppear {
+            // Next run-loop turn, so only pages you switch to move in.
+            Task { @MainActor in appeared = model.isExpanded }
+        }
+        // Pre-built while hovering: page moves wait until the island actually opens.
         .onChange(of: model.isExpanded) { _, open in appeared = open }
-        .onChange(of: currentTab) { _, tab in shownTab = tab }
     }
 
     @State private var appeared = false
-
-    /// The page shown in the previous render, so the new page knows which way to slide.
-    @State private var shownTab: IslandTab = .home
-
-    private var slideDirection: CGFloat {
-        let all = IslandTab.allCases
-        guard let new = all.firstIndex(of: currentTab), let old = all.firstIndex(of: shownTab), new != old else { return 0 }
-        return new > old ? 1 : -1
-    }
 
     private var visibleTabs: [IslandTab] {
         IslandTab.visible(settings: settings, hasExtensions: extensions.extensions.contains(where: \.enabled))
@@ -69,7 +59,7 @@ struct ExpandedIslandView: View {
 
     @ViewBuilder private var unlockedPage: some View {
         switch currentTab {
-        case .home: DashboardView()
+        case .home: WidgetBoard()
         case .music: MusicView()
         case .timer: TimersView()
         case .weather: WeatherView()
@@ -78,82 +68,69 @@ struct ExpandedIslandView: View {
         case .calendar: CalendarView()
         case .launcher: LauncherView()
         case .tools: ToolsView()
+        case .agents: AgentsView()
+        case .storage: StorageView()
         case .activity: ActivityView()
         case .extensions: ExtensionsTabView()
         }
     }
 }
 
-/// Top row inside the open island: the page's name, battery and Settings.
-/// The tabs live in the floating tab bar below the island.
+/// Top row inside the open island: page icons, battery and Settings.
 struct IslandHeader: View {
-    let showsTitle: Bool
+    var showsTabs = true
     @Environment(IslandModel.self) private var model
     @Environment(BatteryMonitor.self) private var battery
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
         HStack(spacing: 0) {
-            if showsTitle {
-                ZStack(alignment: .leading) {
-                    Text(model.tab.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .id(model.tab)
-                        .transition(.asymmetric(insertion: .offset(y: 8).combined(with: .opacity),
-                                                removal: .offset(y: -8).combined(with: .opacity)))
-                }
-                .padding(.leading, 4)
-                .animation(.spring(duration: 0.35, bounce: 0.2), value: model.tab)
-            }
+            if showsTabs { IslandTabBar() }
             // Empty header space toggles the island closed (click-to-toggle).
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { model.headerTapped() }
+            // Right-hand controls: bare icons like the tabs, no capsule behind them.
+            HStack(spacing: 6) {
+            // A live call's controls, on every page.
+            if settings.meetingControlsEnabled, !model.isScreenLocked { MeetingButtons() }
             if settings.batteryEnabled, battery.snapshot.hasBattery {
-                HStack(spacing: 4) {
-                    Text("\(battery.snapshot.percent)%")
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .contentTransition(.numericText(value: Double(battery.snapshot.percent)))
-                        .animation(.snappy, value: battery.snapshot.percent)
-                        .foregroundStyle(.white.opacity(0.7))
-                    Image(systemName: battery.snapshot.symbol)
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(battery.snapshot.tint, .white.opacity(0.4))
-                        .font(.system(size: 13))
-                }
+                BatteryGauge(percent: battery.snapshot.percent, charging: battery.snapshot.isCharging)
                 .fixedSize()
-                .padding(.trailing, 6)
+                .padding(.horizontal, 6)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Battery \(battery.snapshot.percent) percent, \(battery.snapshot.statusText)")
             }
+            if model.tab == .home, !model.isScreenLocked {
+                if model.editingWidgets {
+                    Button { withAnimation(settings.morphAnimation) { model.editingWidgets = false } } label: {
+                        Text("Done").font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
+                            .padding(.horizontal, 13).frame(height: 28)
+                            .background(Capsule().fill(Color.accent)).contentShape(Capsule())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                } else {
+                    HeaderIcon(symbol: "square.grid.2x2", help: "Edit Widgets") {
+                        withAnimation(settings.morphAnimation) { model.editingWidgets = true }
+                    }
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                }
+            }
             if !model.isScreenLocked {
-                IconButton(symbol: "gearshape.fill", size: 11, diameter: 24, help: "Stitchy Settings") {
+                HeaderIcon(symbol: "gearshape.fill", help: "Stitchy Settings") {
                     model.collapse()
                     model.openSettings()
                 }
             }
+            }
+            .frame(height: IslandGeometry.tabBarHeight)
         }
         .animation(.easeOut(duration: 0.18), value: model.tab)
     }
 }
 
-/// Staggered entrance for parts of the open island: a short rise and fade.
-private struct Rise: ViewModifier {
-    let shown: Bool
-    let delay: Double
-    @Environment(AppSettings.self) private var settings
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown || settings.reduceMotion ? 1 : 0)
-            .animation(.spring(response: 0.42, dampingFraction: 0.82).delay(delay), value: shown)
-    }
-}
-
-/// The tab row at the bottom of the open island: a faint track with a pill
-/// that slides to the selected tab. Icons rise in one after another as the
-/// island opens.
+/// The page icons: a few soft grey circles, the open one brighter; the other pages sit in a "More" circle.
 struct IslandTabBar: View {
     @Environment(IslandModel.self) private var model
     @Environment(AppSettings.self) private var settings
@@ -161,50 +138,163 @@ struct IslandTabBar: View {
     @Environment(ExtensionStore.self) private var extensions
     @Namespace private var selection
     @State private var shown = false
+    @State private var moreOpen = false
 
     var body: some View {
-        let tabs = IslandTab.visible(settings: settings, hasExtensions: extensions.extensions.contains(where: \.enabled))
-        HStack(spacing: 2) {
-            ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+        let all = IslandTab.visible(settings: settings, hasExtensions: extensions.extensions.contains(where: \.enabled))
+        // Four pinned pages; an open page from the More menu shows beside them until you leave it.
+        let inBar = all.filter { IslandTab.pinned.contains($0) || $0 == model.tab }
+        let more = all.filter { !inBar.contains($0) }
+        HStack(spacing: 7) {
+            ForEach(inBar) { tab in
                 TabButton(tab: tab, isSelected: model.tab == tab, badge: tab == .activity && feed.unread > 0, namespace: selection) {
                     model.select(tab)
                 }
-                .opacity(shown ? 1 : 0)
-                .offset(y: shown ? 0 : 8)
-                .animation(.spring(duration: 0.45, bounce: 0.3).delay(0.12 + Double(index) * 0.025), value: shown)
+            }
+            if !more.isEmpty {
+                Button { withAnimation(.spring(duration: 0.35, bounce: 0.25)) { moreOpen.toggle() } } label: {
+                    // Bare dots, no circle: it's a menu, not a page.
+                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white.opacity(moreOpen ? 1 : 0.6))
+                        .rotationEffect(.degrees(moreOpen ? 90 : 0))
+                        .frame(width: 24, height: 28).contentShape(Rectangle())
+                        .overlay(alignment: .topTrailing) {
+                            if more.contains(.activity), feed.unread > 0 { Circle().fill(.red).frame(width: 6, height: 6) }
+                        }
+                }
+                .buttonStyle(.plainHit)
+                .help("More pages").accessibilityLabel("More pages")
+                .overlay(alignment: .topLeading) {
+                    if moreOpen {
+                        MoreMenu(tabs: more, current: model.tab, unread: feed.unread > 0) { tab in
+                            withAnimation(.spring(duration: 0.3, bounce: 0.2)) { moreOpen = false }
+                            model.select(tab)
+                        }
+                        .fixedSize()
+                        .offset(x: -6, y: 34)
+                        .transition(.asymmetric(
+                            insertion: .modifier(active: MenuBloom(progress: 0), identity: MenuBloom(progress: 1)),
+                            removal: .modifier(active: MenuBloom(progress: 0), identity: MenuBloom(progress: 1))
+                                .animation(.easeIn(duration: 0.14))))
+                    }
+                }
             }
         }
-        .padding(3)
         .frame(height: IslandGeometry.tabBarHeight)
-        .modifier(LiquidGlassTrack())
         .animation(.spring(duration: 0.38, bounce: 0.22), value: model.tab)
         .onAppear { shown = model.isExpanded }
-        .onChange(of: model.isExpanded) { _, open in shown = open }
+        .onChange(of: model.isExpanded) { _, open in shown = open; if !open { moreOpen = false } }
+        .onChange(of: model.tab) { _, _ in moreOpen = false }
     }
 }
 
-/// Liquid Glass capsule behind the tab row (macOS 26), with a hand-made
-/// glass look on earlier systems: a frosted fill and a bright top rim.
-private struct LiquidGlassTrack: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *), !SnapshotRenderer.isRendering {
-            GlassEffectContainer { content.glassEffect(.regular.tint(.white.opacity(0.04)), in: Capsule()) }
-        } else {
-            content
-                .background(Capsule().fill(.white.opacity(0.07)))
-                .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04), .white.opacity(0.12)],
-                                                               startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
-                .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+/// The More pages dropdown: a dark rounded panel whose rows drop in one after another.
+/// An Apple-style menu on Liquid Glass: icon, title and a check on the open page; the
+/// blue highlight glides from row to row under the pointer.
+private struct MoreMenu: View {
+    let tabs: [IslandTab]
+    let current: IslandTab
+    let unread: Bool
+    let pick: (IslandTab) -> Void
+    @State private var appeared = false
+    @State private var hovered: IslandTab?
+    @Namespace private var highlight
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.element) { i, tab in
+                Button { pick(tab) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                            .opacity(tab == current ? 1 : 0).frame(width: 12)
+                        Image(systemName: tab.symbol).symbolVariant(.fill).font(.system(size: 12, weight: .medium)).frame(width: 16)
+                        Text(tab.title).font(.system(size: 13))
+                        Spacer(minLength: 16)
+                        if tab == .activity, unread { Circle().fill(.red).frame(width: 6, height: 6) }
+                    }
+                    .foregroundStyle(.white.opacity(hovered == tab ? 1 : 0.88))
+                    .padding(.horizontal, 8).frame(width: 196, height: 26)
+                    .background {
+                        if hovered == tab {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.18))
+                                .matchedGeometryEffect(id: "highlight", in: highlight)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plainHit)
+                .onHover { on in withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) { hovered = on ? tab : (hovered == tab ? nil : hovered) } }
+                // Rows drop in one after another as the menu unfolds.
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared ? 0 : -6)
+                .animation(.spring(response: 0.34, dampingFraction: 0.78).delay(0.03 + Double(i) * 0.022), value: appeared)
+            }
         }
+        .padding(5)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.35)))
+        .modifier(GlassPanel(radius: 12))
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+        .onAppear { appeared = true }
+    }
+}
+
+/// The menu unfolding from the dots: from a small, soft, faded speck to full size, with a springy overshoot.
+private struct MenuBloom: ViewModifier {
+    let progress: Double
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(0.4 + 0.6 * progress, anchor: .topLeading)
+            .opacity(progress)
+            .blur(radius: (1 - progress) * 6)
+    }
+}
+
+/// A drawn battery: percentage, then a rounded outline filled to the level; green while
+/// charging (with a bolt), red when low, white otherwise.
+struct BatteryGauge: View {
+    let percent: Int
+    let charging: Bool
+
+    private var fill: Color { charging ? .green : percent <= 20 ? .red : .white }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("\(percent)%")
+                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .contentTransition(.numericText(value: Double(percent)))
+            HStack(spacing: 1.5) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 4.5, style: .continuous).strokeBorder(.white.opacity(0.4), lineWidth: 1.2)
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(fill)
+                        .frame(width: max(2.5, 20 * CGFloat(min(max(percent, 0), 100)) / 100))
+                        .padding(2.5)
+                }
+                .frame(width: 27, height: 13)
+                .overlay {
+                    if charging {
+                        Image(systemName: "bolt.fill").font(.system(size: 8, weight: .black)).foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.6), radius: 1)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                Capsule().fill(.white.opacity(0.4)).frame(width: 1.8, height: 4.5)
+            }
+        }
+        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: percent)
+        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: charging)
     }
 }
 
 extension IslandTab {
+    /// Always in the header; the rest are under More.
+    static let pinned: [IslandTab] = [.home, .launcher, .shelf, .timer]
+
     /// Tabs shown for the current settings.
     @MainActor static func visible(settings: AppSettings, hasExtensions: Bool) -> [IslandTab] {
         allCases.filter { tab in
             switch tab {
-            case .home, .activity, .calendar, .weather: true
+            case .home, .activity, .calendar, .weather, .agents, .storage: true
             case .music: settings.musicEnabled
             case .timer: settings.timerEnabled
             case .shelf: settings.shelfEnabled || settings.clipboardEnabled
@@ -222,21 +312,54 @@ extension IslandTab {
 struct IslandSurface: View {
     let glass: Bool
     var fullGlass = false
+    var cornerRadius: CGFloat = 0
 
     var body: some View {
-        if glass, !SnapshotRenderer.isRendering {
+        if glass, fullGlass, !SnapshotRenderer.isRendering, #available(macOS 26, *) {
+            // Liquid Glass: black where it meets the notch, melting into real glass toward the bottom.
+            // The glass gets the island's corner radius so it bends light along the real edge (the "liquid" lensing).
+            LiquidGlassView(cornerRadius: cornerRadius)
+                // About three-quarters black, thinning out so the bottom quarter is clear glass with its lensing and highlights.
+                .overlay(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5),
+                                                .init(color: .black.opacity(0.7), location: 0.65), .init(color: .black.opacity(0.25), location: 0.8),
+                                                .init(color: .clear, location: 1)],
+                                        startPoint: .top, endPoint: .bottom))
+                // A lit rim along the sides and bottom, brightest at the bottom where the light catches.
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.clear, .white.opacity(0.12), .white.opacity(0.45)], startPoint: .top, endPoint: .bottom),
+                                  lineWidth: 1)
+                    .blendMode(.plusLighter))
+        } else if glass, !SnapshotRenderer.isRendering {
             ZStack {
                 BehindWindowBlur()
                 LinearGradient(stops: fullGlass
                                ? [.init(color: .black.opacity(0.55), location: 0), .init(color: .black.opacity(0.55), location: 1)]
-                               : [.init(color: .black, location: 0), .init(color: .black, location: 0.18),
-                                  .init(color: .black.opacity(0.62), location: 0.62), .init(color: .black.opacity(0.5), location: 1)],
+                               // Solid where it meets the notch, clearing toward the bottom so the wallpaper glows through.
+                               // Solid only for the notch band, so the header's glass has the blurred
+                               // wallpaper behind it to bend and catch light from.
+                               : [.init(color: .black, location: 0), .init(color: .black, location: 0.07),
+                                  .init(color: .black.opacity(0.55), location: 0.22), .init(color: .black.opacity(0.3), location: 0.6),
+                                  .init(color: .black.opacity(0.18), location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
         } else {
             Color.black
         }
     }
+}
+
+/// Apple's Liquid Glass over whatever is behind the window: clear style, so the wallpaper bends through.
+@available(macOS 26, *)
+struct LiquidGlassView: NSViewRepresentable {
+    var cornerRadius: CGFloat
+    func makeNSView(context: Context) -> NSGlassEffectView {
+        let v = NSGlassEffectView()
+        v.style = .clear
+        v.appearance = NSAppearance(named: .darkAqua)
+        v.cornerRadius = cornerRadius
+        return v
+    }
+    func updateNSView(_ nsView: NSGlassEffectView, context: Context) { nsView.cornerRadius = cornerRadius }
 }
 
 /// Frosted blur of whatever is behind the window (the desktop and other apps).
@@ -252,6 +375,47 @@ struct BehindWindowBlur: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
+/// A bare header action, drawn like the tab icons.
+/// One header button: a white icon in a soft grey circle; the open page's circle is brighter.
+private struct TabCircle: View {
+    let symbol: String
+    let selected: Bool
+    let hovering: Bool
+    var bounces = 0
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .semibold))
+            .symbolVariant(.fill)
+            .symbolEffect(.bounce, value: bounces)
+            .contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(.white.opacity(selected ? 1 : 0.7))
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(.white.opacity(selected ? 0.24 : hovering ? 0.16 : 0.1)))
+            .scaleEffect(hovering ? 1.08 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.4), value: hovering)
+            .animation(.spring(duration: 0.3, bounce: 0.35), value: selected)
+            .contentShape(Circle())
+    }
+}
+
+private struct HeaderIcon: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            TabCircle(symbol: symbol, selected: false, hovering: hovering)
+        }
+        .buttonStyle(.plainHit)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
 private struct TabButton: View {
     let tab: IslandTab
     let isSelected: Bool
@@ -263,29 +427,10 @@ private struct TabButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: tab.symbol)
-                .font(.system(size: 11.5, weight: .semibold))
-                .symbolEffect(.bounce, value: bounces)
-                .scaleEffect(hovering && !isSelected ? 1.08 : 1)
-                .animation(.spring(duration: 0.25, bounce: 0.4), value: hovering)
-                .frame(width: 30, height: 24)
-                .foregroundStyle(.white.opacity(isSelected ? 1 : hovering ? 0.8 : 0.42))
-                .background {
-                    if isSelected {
-                        Capsule()
-                            .fill(LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom))
-                            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.05)],
-                                                                           startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
-                            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                            .matchedGeometryEffect(id: "tab", in: namespace)
-                    }
-                }
+            TabCircle(symbol: tab.symbol, selected: isSelected, hovering: hovering, bounces: bounces)
                 .overlay(alignment: .topTrailing) {
-                    if badge {
-                        Circle().fill(.red).frame(width: 6, height: 6).offset(x: -5, y: 4)
-                    }
+                    if badge { Circle().fill(.red).frame(width: 6, height: 6) }
                 }
-                .contentShape(Capsule())
         }
         .buttonStyle(.plainHit)
         .onHover { hovering = $0 }
@@ -296,39 +441,41 @@ private struct TabButton: View {
     }
 }
 
-/// Segmented pills used inside pages ("Timers · Stopwatch · Focus").
+/// Page switchers ("Timers · Stopwatch · Focus"): plain words, the chosen one bright
+/// with a short blue bar under it that slides between options. Same language as the tab icons.
 struct Segmented<T: Hashable>: View {
     let options: [(T, String)]
     @Binding var selection: T
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 14) {
             ForEach(options, id: \.0) { value, title in
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = value }
                 } label: {
                     Text(title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 10)
+                        .font(.system(size: 11.5, weight: .semibold))
                         .frame(height: 22)
-                        .foregroundStyle(.white.opacity(selection == value ? 1 : 0.5))
-                        .background {
+                        .foregroundStyle(.white.opacity(selection == value ? 1 : 0.45))
+                        .overlay(alignment: .bottom) {
                             if selection == value {
-                                Capsule().fill(.white.opacity(0.14)).matchedGeometryEffect(id: "seg", in: ns)
+                                Capsule().fill(Color.accent).frame(width: 14, height: 2.5)
+                                    .shadow(color: Color.accent, radius: 3)
+                                    .matchedGeometryEffect(id: "segment", in: ns)
+                                    .offset(y: 3)
                             }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plainHit)
+                .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
         }
-        .padding(2)
-        .background(Capsule().fill(.white.opacity(0.05)))
+        .padding(.horizontal, 4)
     }
 }
 
-/// Hides private content until unlocked with Touch ID or the password.
 struct PrivateGate<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(PrivateLock.self) private var lock
@@ -423,7 +570,7 @@ struct TouchIDGlyph: View {
             if scanning {
                 ForEach(0..<2, id: \.self) { i in
                     Circle()
-                        .stroke(Color.accentBlue.opacity(0.45), lineWidth: 1.5)
+                        .stroke(Color.accent.opacity(0.45), lineWidth: 1.5)
                         .scaleEffect(animate ? 1.5 : 0.8)
                         .opacity(animate ? 0 : 0.9)
                         .animation(.easeOut(duration: 1.5).repeatForever(autoreverses: false).delay(Double(i) * 0.75), value: animate)
@@ -448,7 +595,7 @@ struct TouchIDGlyph: View {
                         // The fingerprint fills from the bottom up, like a finger being read.
                         Image(systemName: Self.idleSymbol)
                             .font(.system(size: size, weight: .regular))
-                            .foregroundStyle(Color.accentBlue)
+                            .foregroundStyle(Color.accent)
                             .mask(alignment: .bottom) {
                                 Rectangle().frame(height: animate ? size * 1.2 : 0)
                                     .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: animate)

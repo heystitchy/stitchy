@@ -20,6 +20,7 @@ final class BluetoothMonitor: NSObject {
     @ObservationIgnored private var connectNote: IOBluetoothUserNotification?
     @ObservationIgnored private var disconnectNotes: [String: IOBluetoothUserNotification] = [:]
     @ObservationIgnored private var announcing = false
+    @ObservationIgnored private var batteryWatches: [String: Task<Void, Never>] = [:]
 
     func start() {
         guard connectNote == nil else { return }
@@ -36,6 +37,8 @@ final class BluetoothMonitor: NSObject {
         connectNote = nil
         disconnectNotes.values.forEach { $0.unregister() }
         disconnectNotes.removeAll()
+        batteryWatches.values.forEach { $0.cancel() }
+        batteryWatches.removeAll()
         connected.removeAll()
         announcing = false
     }
@@ -50,9 +53,11 @@ final class BluetoothMonitor: NSObject {
             guard !connected.contains(where: { $0.id == info.id }) else { return }
             connected.append(info)
             disconnectNotes[info.id] = device.register(forDisconnectNotification: self, selector: #selector(didDisconnect(_:device:)))
-            if announcing {
-                onEvent?(ActivityEvent(symbol: info.symbol, tint: .blue, title: info.name, detail: "Connected", tab: .home))
-                if Self.isAudio(info) { announceBattery(of: info) }
+            if Self.isAudio(info) {
+                // Headphones: one card with the battery ring (no plain "Connected" first), then a watch for low battery.
+                watchBattery(of: info, announce: announcing)
+            } else if announcing {
+                onEvent?(ActivityEvent(symbol: info.symbol, tint: .accent, title: info.name, detail: "Connected", tab: .home, pill: true))
             }
         }
     }
@@ -70,13 +75,39 @@ final class BluetoothMonitor: NSObject {
 
     /// AirPods/Beats report battery a moment after connecting; macOS exposes it
     /// through `system_profiler SPBluetoothDataType` (public tool, read-only).
-    private func announceBattery(of device: Device) {
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard let levels = await Self.batteryLevels(named: device.name), let self else { return }
-            self.onEvent?(ActivityEvent(symbol: device.symbol, tint: levels.lowest <= 20 ? .red : .green, title: device.name,
-                                        detail: levels.text, trailing: "\(levels.lowest)%", tab: .home))
+    /// On connect: a card with the battery as a ring (or plain "Connected" if macOS has no level yet).
+    /// While connected: checks every 5 minutes and warns once each time the level drops past 20 % and 10 %.
+    private func watchBattery(of device: Device, announce: Bool) {
+        batteryWatches[device.id]?.cancel()
+        batteryWatches[device.id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            var last = await Self.batteryLevels(named: device.name)
+            guard let self, !Task.isCancelled else { return }
+            if announce {
+                if let levels = last {
+                    self.onEvent?(ActivityEvent(symbol: device.symbol, tint: Self.tint(levels.lowest), title: device.name,
+                                                detail: levels.text, trailing: "\(levels.lowest)%", tab: .home, alertDuration: 4, pill: true))
+                } else {
+                    self.onEvent?(ActivityEvent(symbol: device.symbol, tint: .accent, title: device.name, detail: "Connected", tab: .home, pill: true))
+                }
+            }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                guard !Task.isCancelled, let now = await Self.batteryLevels(named: device.name) else { continue }
+                if let before = last, Self.crossedLow(from: before.lowest, to: now.lowest) {
+                    self.onEvent?(ActivityEvent(symbol: device.symbol, tint: .red, title: device.name,
+                                                detail: "Low Battery · \(now.text)", trailing: "\(now.lowest)%", tab: .home, alertDuration: 5, pill: true))
+                }
+                last = now
+            }
         }
+    }
+
+    nonisolated static func tint(_ level: Int) -> Color { level <= 20 ? .red : .green }
+
+    /// True when a level falls to or below 20 % or 10 % since the last reading.
+    nonisolated static func crossedLow(from old: Int, to new: Int) -> Bool {
+        [20, 10].contains { new <= $0 && old > $0 }
     }
 
     struct BatteryLevels: Equatable {
@@ -131,7 +162,8 @@ final class BluetoothMonitor: NSObject {
             guard let device = connected.first(where: { $0.id == id }) else { return }
             connected.removeAll { $0.id == id }
             disconnectNotes.removeValue(forKey: id)?.unregister()
-            onEvent?(ActivityEvent(symbol: device.symbol, tint: .gray, title: device.name, detail: "Disconnected", tab: .home))
+            batteryWatches.removeValue(forKey: id)?.cancel()
+            onEvent?(ActivityEvent(symbol: device.symbol, tint: .gray, title: device.name, detail: "Disconnected", tab: .home, pill: true))
         }
     }
 

@@ -58,8 +58,8 @@ permission ask for it only when you turn them on; see [Privacy](PRIVACY.md).
   history size, exclude apps (password managers excluded by default). Items marked
   concealed or transient are never recorded.
 - **File Shelf.** Drop multiple files, QuickLook thumbnails, names and types,
-  Reveal in Finder, Open, AirDrop, remove, drag back out. References only:
-  nothing on disk is ever moved or deleted.
+  Quick Look, Open, AirDrop, remove, drag one or all of them back out. References only:
+  nothing on disk is moved or deleted. **Rename** is the one action that changes the file itself.
 - **System HUD.** Volume, mute and audio output changes via CoreAudio listeners.
 - **Bluetooth devices.** AirPods, keyboards, mice etc. show a connect/disconnect
   alert with the device name and icon (IOBluetooth notifications), and connected
@@ -101,11 +101,13 @@ permission ask for it only when you turn them on; see [Privacy](PRIVACY.md).
 
 - **System monitor.** CPU, memory and GPU with 1-minute history on Home, sampled
   only while Home is visible.
-- **Coding agents and Xcode** (opt-in). Live status of Claude Code sessions (the
-  tool and file name only) shown with the app's own icon, finish alerts, and Xcode
-  build results with scheme, time and error/warning counts.
+- **Coding agents and Xcode** (opt-in). Live status of 16 coding agents, read from
+  their local session logs (the tool and file name only) and acted out by a mascot, with
+  finish alerts. Reply to a finished session or start a new task from the AI tab; this runs
+  the agent's own command-line tool in the project's folder, without ever skipping its
+  permission checks. Xcode build results with scheme, time and error/warning counts.
 - **Per-app volume** and audio output picker (CoreAudio process taps, macOS 14.2+).
-- **Floating player** in mini and full sizes.
+- **Floating player** in mini and full sizes, with lyrics, Playing Next and the artist beside it.
 - **Break reminders** (opt-in) that count active time only and stay quiet during calls.
 
 ## Music, lyrics and weather
@@ -137,7 +139,7 @@ permission ask for it only when you turn them on; see [Privacy](PRIVACY.md).
   opacity-only with Reduce Motion. Applied to every Stitchy button, rows and cards.
 - **Network speed** (↓/↑) on Home, sampled once a second only while Home is visible.
 - **Clipboard:** search, **pin** items (kept past the limit and through Clear),
-  smart actions for links (open), emails (compose) and hex colours (swatch).
+  smart actions for links (open), emails (compose) and hex colours (swatch, copy as HEX/RGB/HSL).
 - **Reliability:** Apple Events now have a timeout and one queue per app, with a
   30 s back-off, so an unresponsive Spotify can't freeze Notes or Music (seen
   during testing). The visualizer is back on Core Animation (0.06 % CPU together
@@ -182,6 +184,8 @@ database.
   date, preview, **edit**, **New Note → Save to Apple Notes** (in the selected
   folder, or Notes' default folder), **Open in Notes**, Refresh, and
   loading/saved/error states.
+- **Markdown** is styled as you type (headings, bold, code, quotes, tickable boxes). It is saved to
+  Apple Notes as plain text, so Notes shows the characters you typed, not its own checklists.
 - **Editing safety:** edits save to Apple Notes after a short pause. Before
   writing, Stitchy checks the note's modification date; if it changed in Notes
   meanwhile, Stitchy stops and offers **Reload** instead of overwriting.

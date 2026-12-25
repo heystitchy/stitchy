@@ -15,13 +15,32 @@ struct ExtensionsTabView: View {
             VStack(alignment: .leading, spacing: 8) {
                 header(ext)
                 IslandScroll(axis: .vertical) {
-                    ExtensionView(ext: ext, doc: data.entry(ext.id).doc)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    page(ext)
                 }
+                .id(ext.id)
+                .transition(.blurReplace)
             }
         } else {
-            EmptyState(symbol: "puzzlepiece.extension.fill", tint: .accentBlue, title: "No extensions",
+            EmptyState(symbol: "puzzlepiece.extension.fill", tint: .accent, title: "No extensions",
                        message: "Create one in Settings › Extensions.")
+        }
+    }
+
+    /// Until the first data arrives the layout shows as grey blocks, not as rows of dashes.
+    @ViewBuilder private func page(_ ext: StitchyExtension) -> some View {
+        let entry = data.entry(ext.id)
+        if ext.sourceSet != nil, entry.doc == nil, let error = entry.error {
+            EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load \(ext.name)", message: error, actionTitle: "Try Again") {
+                if let source = ext.sourceSet { Task { await data.refresh(ext.id, source) } }
+            }
+            .padding(.top, 12)
+        } else {
+            let waiting = ext.sourceSet != nil && entry.doc == nil
+            ExtensionView(ext: ext, doc: entry.doc)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .redacted(reason: waiting ? .placeholder : [])
+                .opacity(waiting ? 0.5 : 1)
+                .animation(.easeOut(duration: 0.3), value: waiting)
         }
     }
 
@@ -30,7 +49,7 @@ struct ExtensionsTabView: View {
         return HStack(spacing: 6) {
             if enabled.count > 1 {
                 ForEach(enabled) { e in
-                    Button { selectedID = e.id.uuidString } label: {
+                    Button { withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) { selectedID = e.id.uuidString } } label: {
                         HStack(spacing: 4) {
                             ExtIcon(ext: e, size: 10)
                             if e.id == ext.id { Text(e.name).font(.system(size: 11, weight: .semibold)).lineLimit(1) }

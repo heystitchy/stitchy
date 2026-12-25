@@ -6,7 +6,17 @@ import SwiftUI
 /// What the lock screen music shows; shared by the art and player windows.
 @MainActor @Observable
 final class LockScreenState {
+    /// The side panel is open (lyrics, Playing Next or the artist); the player slides left for it.
     var showLyrics = false
+    enum Panel: Equatable { case lyrics, queue, artist }
+    var panel: Panel = .lyrics
+
+    /// Opens `panel`, or closes the side panel if it is the one showing.
+    func toggle(_ panel: Panel) {
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.88)) {
+            if showLyrics, self.panel == panel { showLyrics = false } else { self.panel = panel; showLyrics = true }
+        }
+    }
     /// Hidden with the player's hide button: the plain macOS lock screen until the next lock.
     var hidden = false
 }
@@ -27,6 +37,8 @@ final class LockScreenState {
 final class LockScreenArtController {
     private var art: NSPanel?
     private var player: NSPanel?
+    private var cards: NSPanel?
+    private var watchTimer: Timer?
     private let services: AppServices
     private let state = LockScreenState()
     private var wakeObserver: NSObjectProtocol?
@@ -41,10 +53,13 @@ final class LockScreenArtController {
         let lyrics = state.showLyrics, hidden = state.hidden   // read both so changes to either re-run this
         guard let art, let player, let screen = NSScreen.main, services.island.isScreenLocked else { return }
         if hidden {
+            // The full-screen art steps aside; the compact cards (music, timers) take its place.
             art.orderOut(nil)
             player.orderOut(nil)
+            showCards(on: screen)
             return
         }
+        cards?.orderOut(nil)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.45
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
@@ -53,6 +68,13 @@ final class LockScreenArtController {
     }
 
     func update(locked: Bool) {
+        // Full-screen art off: a small stack of cards (music, timers) above the login prompt instead.
+        if locked, services.settings.lockScreenIsland, !services.settings.lockScreenArt, let screen = NSScreen.main ?? NSScreen.screens.first {
+            hideAll()
+            showCards(on: screen)
+            startWatching()
+            return
+        }
         guard locked, services.settings.lockScreenIsland, services.settings.lockScreenArt,
               let screen = NSScreen.main ?? NSScreen.screens.first else {
             hideAll()
@@ -68,6 +90,7 @@ final class LockScreenArtController {
         player = playerWindow
         playerWindow.setFrame(Self.playerFrame(in: screen.frame), display: true)
         reassert()
+        startWatching()
         islandLog.notice("lockscreen art shown")
         // When a key press brings up the macOS login prompt, macOS hides this layer so the
         // password field is never covered; we don't fight that. It returns when the screen
@@ -131,9 +154,47 @@ final class LockScreenArtController {
         }
     }
 
+    private func showCards(on screen: NSScreen) {
+        let w = cards ?? makePanel(LockScreenCardsView(), clickThrough: false, level: .floating)
+        cards = w
+        w.setFrame(Self.cardsFrame(in: screen.frame), display: true)
+        w.orderFrontRegardless()
+        LockScreenPresenter.shared?.attach(w)
+        LockScreenPresenter.shared?.reshowSpace()
+    }
+
+    /// The password prompt makes macOS drop our lock-screen layer. Once a second while locked:
+    /// if the art went away without us hiding it, switch to the compact cards (they sit above
+    /// the password field, never over it) and show the layer again.
+    private func startWatching() {
+        watchTimer?.invalidate()
+        var artSeen = false   // only swap once the art has really been on screen
+        watchTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.services.island.isScreenLocked else { self?.watchTimer?.invalidate(); self?.watchTimer = nil; return }
+                let artMode = self.services.settings.lockScreenArt && !self.state.hidden
+                if artMode, let art = self.art {
+                    if Self.isOnScreen(art) { artSeen = true } else if artSeen { self.state.hidden = true }   // applyState swaps to the cards
+                } else if !artMode, let screen = NSScreen.main, self.cards.map({ !Self.isOnScreen($0) }) ?? true {
+                    self.showCards(on: screen)
+                }
+            }
+        }
+    }
+
+    private static func isOnScreen(_ w: NSWindow) -> Bool {
+        guard w.windowNumber > 0,
+              let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(w.windowNumber)) as? [[String: Any]])?.first
+        else { return false }
+        return (info[kCGWindowIsOnscreen as String] as? Bool) ?? false
+    }
+
     private func hideAll() {
+        watchTimer?.invalidate()
+        watchTimer = nil
         art?.orderOut(nil)
         player?.orderOut(nil)
+        cards?.orderOut(nil)
         state.showLyrics = false
     }
 
@@ -141,7 +202,9 @@ final class LockScreenArtController {
         // Never on an unlocked Mac: these windows belong to the lock screen only.
         guard services.island.isScreenLocked else { hideAll(); return }
         LockScreenPresenter.shared?.reshowSpace()
-        for w in [art, player].compactMap({ $0 }) {
+        // Only the set for the current mode: full-screen art and player, or the compact cards.
+        let windows = services.settings.lockScreenArt ? [art, player] : [cards]
+        for w in windows.compactMap({ $0 }) {
             w.orderFrontRegardless()
             LockScreenPresenter.shared?.attach(w)
         }
@@ -151,10 +214,16 @@ final class LockScreenArtController {
     /// up the macOS login prompt, which hides this layer, so it never covers the password field.
     /// With lyrics open, the player moves to the left half (the lyrics panel takes the right).
     nonisolated static func playerFrame(in screen: CGRect, lyrics: Bool = false) -> CGRect {
-        let size = CGSize(width: lyrics ? min(560, screen.width * 0.42) : min(660, screen.width * 0.46), height: 290)
+        let size = CGSize(width: lyrics ? min(560, screen.width * 0.42) : min(660, screen.width * 0.46), height: 420)
         let bottomFromTop = screen.height * (lyrics ? 0.92 : 0.95)
         let centerX = lyrics ? screen.minX + screen.width * LockScreenLayout.leftCenter : screen.midX
         return CGRect(x: centerX - size.width / 2, y: screen.maxY - bottomFromTop, width: size.width, height: size.height)
+    }
+
+    /// Centred, ending just above where macOS shows your picture and password field.
+    nonisolated static func cardsFrame(in screen: CGRect) -> CGRect {
+        let size = CGSize(width: 420, height: 320)
+        return CGRect(x: screen.midX - size.width / 2, y: screen.minY + screen.height * 0.3, width: size.width, height: size.height)
     }
 
     private func makePanel(_ view: some View, clickThrough: Bool, level: NSWindow.Level) -> NSPanel {
@@ -273,16 +342,6 @@ struct LockScreenArtView: View {
             if music.track != nil {
                 ZStack(alignment: .topLeading) {
                     fill(music.artwork, size: geo.size)
-                    // Soft edges for a cover that fills: a blurred copy shows only at the far left and
-                    // right. A cover shown whole already sits on a blurred backdrop, so it gets none.
-                    if Self.fills(music.artwork, in: geo.size) {
-                        fill(music.artwork, size: geo.size)
-                        .blur(radius: 55)
-                        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.06),
-                                                     .init(color: .clear, location: 0.3), .init(color: .clear, location: 0.7),
-                                                     .init(color: .black, location: 0.94), .init(color: .black, location: 1)],
-                                             startPoint: .leading, endPoint: .trailing))
-                    }
                     LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0), .init(color: .clear, location: 0.18),
                                            .init(color: .clear, location: 0.5), .init(color: .black.opacity(0.55), location: 0.75),
                                            .init(color: .black.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
@@ -302,6 +361,7 @@ struct LockScreenArtView: View {
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.6), value: music.track?.id)
         .animation(.spring(response: 0.55, dampingFraction: 0.88), value: state.showLyrics)
+        .animation(.spring(response: 0.45, dampingFraction: 0.9), value: state.panel)
         .allowsHitTesting(false)
         .environment(\.colorScheme, .dark)
         .task(id: music.artwork.map { ObjectIdentifier($0) }) {
@@ -310,10 +370,6 @@ struct LockScreenArtView: View {
             let result = await Task.detached(priority: .utility) { (try? CaptureService.subjectCutout(cg)).map(UncheckedBox.init) }.value
             withAnimation(.easeOut(duration: 0.5)) { cutout = result.map { NSImage(cgImage: $0.value, size: .zero) } }
         }
-    }
-
-    private static func fills(_ image: NSImage?, in size: CGSize) -> Bool {
-        image.map { ArtPlacement.place($0.size, in: size).fills } ?? true
     }
 
     /// Apple Music-style lyrics on the right, on a frosted panel: a blurred copy of the cover
@@ -328,8 +384,16 @@ struct LockScreenArtView: View {
                 .mask { shape.frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY) }
             shape.strokeBorder(.white.opacity(0.12), lineWidth: 1)
                 .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
-            LockScreenLyrics(size: r.size)
-                .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
+            Group {
+                switch state.panel {
+                case .lyrics: LockScreenLyrics(size: r.size)
+                case .queue: LockScreenQueue(size: r.size)
+                case .artist: LockScreenArtist(size: r.size)
+                }
+            }
+            .id(state.panel)
+            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
         }
         .frame(width: size.width, height: size.height)
     }
@@ -340,7 +404,8 @@ struct LockScreenArtView: View {
     @ViewBuilder private func fill(_ image: NSImage?, size: CGSize, sharpOnly: Bool = false) -> some View {
         if let image {
             let source = music.artwork?.size ?? image.size
-            let placement = ArtPlacement.place(source, in: size)
+            // Always edge to edge, cropping top and bottom: the cover becomes the whole lock screen.
+            let placement = ArtPlacement.place(source, in: size, maxCrop: 1)
             ZStack {
                 if !placement.fills, !sharpOnly {
                     EdgeExtension(image: image, art: placement.size, screen: size)
@@ -377,6 +442,7 @@ struct LockScreenArtView: View {
 struct LockScreenLyrics: View {
     /// The panel's size.
     let size: CGSize
+    var inset: CGFloat = 34
     @Environment(NowPlayingService.self) private var music
     @Environment(LyricsService.self) private var lyrics
 
@@ -417,14 +483,14 @@ struct LockScreenLyrics: View {
                     Text(text).font(.system(size: min(size.height * 0.035, 24), weight: .bold)).foregroundStyle(.white.opacity(0.9))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 20)
                 }
-            case .loading:
+            case .loading, .idle:
                 ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
             default:
                 Text("No lyrics for this song").font(lineFont).foregroundStyle(.white.opacity(0.6))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(.horizontal, 34)
+        .padding(.horizontal, inset)
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1),
                                      .init(color: .black, location: 0.88), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -442,18 +508,24 @@ struct LockScreenPlayerView: View {
     var body: some View {
         if music.track != nil {
             VStack(spacing: 14) {
+                LockScreenTimerPills().frame(maxWidth: 380)
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(music.track?.title ?? "").font(.system(size: 23, weight: .semibold)).lineLimit(1)
-                        Text(music.track.map { $0.artist.isEmpty ? $0.album : $0.artist } ?? "")
-                            .font(.system(size: 19, weight: .regular)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                        // The artist opens their page beside the cover.
+                        Button { if !(music.track?.artist.isEmpty ?? true) { state.toggle(.artist) } } label: {
+                            Text(music.track.map { $0.artist.isEmpty ? $0.album : $0.artist } ?? "")
+                                .font(.system(size: 19, weight: .regular)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                        }
+                        .buttonStyle(PressableStyle()).focusable(false)
+                        .help("About the artist")
                     }
                     Spacer(minLength: 8)
                     if !state.showLyrics { lyricOrNext }
-                    small("quote.bubble", active: state.showLyrics, size: 17) {
-                        withAnimation(.spring(response: 0.55, dampingFraction: 0.88)) { state.showLyrics.toggle() }
-                    }
-                    .help(state.showLyrics ? "Hide lyrics" : "Show lyrics")
+                    small("quote.bubble", active: state.showLyrics && state.panel == .lyrics, size: 17) { state.toggle(.lyrics) }
+                        .help("Lyrics")
+                    small("list.bullet", active: state.showLyrics && state.panel == .queue, size: 16) { state.toggle(.queue) }
+                        .help("Playing Next")
                     small("eye.slash", active: false, size: 16) {
                         withAnimation(.easeOut(duration: 0.3)) { state.hidden = true }
                     }
@@ -592,5 +664,267 @@ struct ThinBar: View {
         .frame(height: 18)
         .accessibilityLabel("Volume")
         .accessibilityValue("\(Int(value * 100)) percent")
+    }
+}
+
+/// Running timers on the lock screen, one dark pill each: controls on the left, name and time on the right.
+struct LockScreenTimerPills: View {
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        let t = services.timers
+        VStack(spacing: 8) {
+            ForEach(t.activeCountdowns, id: \.id) { timer in
+                pill(timer.label, paused: timer.isPaused, time: { timer.remaining(at: $0) },
+                     toggle: { timer.isPaused ? timer.resume() : timer.pause() }, stop: { t.remove(timer) })
+            }
+            if t.pomodoro.timer.isActive {
+                let timer = t.pomodoro.timer
+                pill(timer.label, paused: timer.isPaused, time: { timer.remaining(at: $0) },
+                     toggle: { timer.isPaused ? timer.resume() : timer.pause() }, stop: { t.pomodoro.reset() })
+            }
+            if t.stopwatch.isActive {
+                let sw = t.stopwatch
+                pill("Stopwatch", paused: !sw.isRunning, time: { sw.elapsed(at: $0) },
+                     toggle: { sw.isRunning ? sw.pause() : sw.start() }, stop: { sw.reset() })
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: t.activeCountdowns.map(\.id))
+    }
+
+    private func pill(_ label: String, paused: Bool, time: @escaping (Date) -> TimeInterval,
+                      toggle: @escaping () -> Void, stop: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            circle(paused ? "play.fill" : "pause.fill", filled: true, action: toggle)
+            circle("xmark", filled: false, action: stop)
+            Spacer(minLength: 8)
+            Text(label).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            TimelineView(.periodic(from: .timelineAnchor, by: 1)) { context in
+                Text(max(time(context.date), 0).clockString)
+                    .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white.opacity(paused ? 0.5 : 1))
+                    .contentTransition(.numericText(countsDown: true))
+            }
+        }
+        .padding(.leading, 10).padding(.trailing, 18).frame(height: 54)
+        .background(Capsule().fill(.black.opacity(0.82)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .transition(.scale(scale: 0.9).combined(with: .opacity))
+    }
+
+    private func circle(_ symbol: String, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .bold))
+                .foregroundStyle(filled ? .black : .white)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(filled ? Color.white : Color.white.opacity(0.14)))
+        }
+        .buttonStyle(PressableStyle()).focusable(false)
+    }
+}
+
+/// The lock screen without full-screen art: a compact music card and the running timers, stacked.
+struct LockScreenCardsView: View {
+    @Environment(NowPlayingService.self) private var music
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if music.track != nil { musicCard }
+            LockScreenTimerPills()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .focusEffectDisabled()
+        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: music.track?.id)
+    }
+
+    private var musicCard: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                ArtworkView(image: music.artwork, size: 48, radius: 11, placeholderIcon: music.player?.icon)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(music.track?.title ?? "").font(.system(size: 15, weight: .bold)).lineLimit(1)
+                    Text(music.track.map { $0.artist.isEmpty ? $0.album : $0.artist } ?? "")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            TimelineView(.periodic(from: .timelineAnchor, by: music.isPlaying ? 1 : 3600)) { context in
+                let elapsed = music.elapsed(at: context.date) ?? 0, duration = music.track?.duration ?? 0
+                HStack(spacing: 10) {
+                    Text(elapsed.clockStringFloor)
+                    GeometryReader { g in
+                        Capsule().fill(.white.opacity(0.2))
+                            .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: g.size.width * (duration > 0 ? min(elapsed / duration, 1) : 0)) }
+                    }
+                    .frame(height: 4)
+                    Text(duration > 0 ? "-" + max(duration - elapsed, 0).clockString : "")
+                }
+                .font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+            }
+            HStack(spacing: 34) {
+                control("backward.fill", 18) { music.previous() }
+                control(music.isPlaying ? "pause.fill" : "play.fill", 26) { music.playPause() }
+                control("forward.fill", 18) { music.next() }
+            }
+            .disabled(!music.controlsEnabled)
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.black.opacity(0.82)))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .transition(.scale(scale: 0.92).combined(with: .opacity))
+    }
+
+    private func control(_ symbol: String, _ size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: size, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: size * 1.8, height: size * 1.5).contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle()).focusable(false)
+    }
+}
+
+/// Playing Next beside the cover: the songs after this one, from Music or Spotify.
+struct LockScreenQueue: View {
+    let size: CGSize
+    var inset: CGFloat = 34
+    @Environment(QueueService.self) private var queue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Playing Next").font(.system(size: 26, weight: .bold))
+            switch queue.state {
+            case .loaded:
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(queue.items.prefix(Int(size.height / 64)).enumerated()), id: \.element.id) { i, item in
+                        HStack(spacing: 14) {
+                            LockScreenRemoteArt(url: item.artworkURL, size: 50)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                                Text(item.artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            }
+                        }
+                        .modifier(StaggerIn(index: i))
+                    }
+                }
+            case .loading, .idle:
+                ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .needsSpotifyLogin:
+                message("Connect Spotify in Stitchy's Music settings to see what's next.")
+            case .unavailable(let text):
+                message(text)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(inset)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text).font(.system(size: 17, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+    }
+}
+
+/// The artist beside the cover: photo, a short bio, top songs and albums.
+/// Asks Wikipedia (bio, photo) and Apple's iTunes Search (songs, albums) for the artist's name only.
+struct LockScreenArtist: View {
+    let size: CGSize
+    var inset: CGFloat = 34
+    @Environment(NowPlayingService.self) private var music
+    @State private var info: ArtistInfo?
+    @State private var loading = true
+
+    var body: some View {
+        let artist = music.track?.artist ?? ""
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 18) {
+                    LockScreenRemoteArt(url: info?.photo, size: 92, circle: true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(artist).font(.system(size: 30, weight: .bold)).lineLimit(2)
+                        Text("Artist").font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+                if let bio = info?.bio {
+                    Text(bio).font(.system(size: 15)).foregroundStyle(.white.opacity(0.8)).lineLimit(5)
+                }
+                if let songs = info?.songs, !songs.isEmpty {
+                    section("Top Songs")
+                    ForEach(Array(songs.prefix(5).enumerated()), id: \.offset) { i, song in
+                        HStack(spacing: 12) {
+                            LockScreenRemoteArt(url: song.artwork, size: 42)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(song.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text(song.album).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            }
+                        }
+                        .modifier(StaggerIn(index: i))
+                    }
+                }
+                if let albums = info?.albums, !albums.isEmpty {
+                    section("Albums")
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(Array(albums.prefix(4).enumerated()), id: \.offset) { i, album in
+                            VStack(alignment: .leading, spacing: 6) {
+                                LockScreenRemoteArt(url: album.artwork, size: (size.width - inset * 2 - 42) / 4)
+                                Text(album.title).font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                            }
+                            .frame(width: (size.width - inset * 2 - 42) / 4, alignment: .leading)
+                            .modifier(StaggerIn(index: i))
+                        }
+                    }
+                }
+                if info == nil, !loading {
+                    Text("Nothing found for this artist.").font(.system(size: 16)).foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .padding(inset)
+        }
+        .foregroundStyle(.white)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .overlay { if loading { ProgressView().controlSize(.large) } }
+        .task(id: artist) {
+            loading = true
+            info = artist.isEmpty || SnapshotRenderer.isRendering ? nil : await ArtistInfo.load(artist: artist)
+            withAnimation(.easeOut(duration: 0.3)) { loading = false }
+        }
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title).font(.system(size: 19, weight: .bold)).padding(.top, 4)
+    }
+}
+
+/// Rows that rise in one after another when a panel opens.
+private struct StaggerIn: ViewModifier {
+    let index: Int
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 10)
+            .onAppear {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85).delay(Double(index) * 0.04)) { shown = true }
+            }
+    }
+}
+
+/// A cover or photo from the web, with a quiet placeholder while it loads.
+private struct LockScreenRemoteArt: View {
+    let url: URL?
+    let size: CGFloat
+    var circle = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: circle ? size / 2 : size * 0.16, style: .continuous)
+        AsyncImage(url: url) { phase in
+            if let image = phase.image { image.resizable().aspectRatio(contentMode: .fill) }
+            else { shape.fill(.white.opacity(0.1)).overlay(Image(systemName: circle ? "person.fill" : "music.note").foregroundStyle(.white.opacity(0.4))) }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
     }
 }

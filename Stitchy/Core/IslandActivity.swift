@@ -83,7 +83,7 @@ extension AppServices {
             if settings.downloadsEnabled {
                 for d in downloads.active.prefix(3) {
                     list.append(.init(id: "dl-\(d.id)", kind: .download(d), priority: IslandActivity.Priority.transfer,
-                                      symbol: "arrow.down", tint: .blue, title: d.name, tab: .activity))
+                                      symbol: "arrow.down", tint: .accent, title: d.name, tab: .activity))
                 }
             }
         }
@@ -93,16 +93,16 @@ extension AppServices {
         }
         if settings.agentActivityEnabled, let session = agents.live {
             list.append(.init(id: "agent", kind: .agent(status: session.status, agent: session.agent, started: session.started), priority: 50,
-                              symbol: session.agent == .claude ? "sparkle" : "chevron.left.forwardslash.chevron.right", tint: .accentBlue,
+                              symbol: "chevron.left.forwardslash.chevron.right", tint: .accent,
                               title: session.project.isEmpty ? session.agent.rawValue : "\(session.agent.rawValue) · \(session.project)",
-                              tab: .activity))
+                              tab: .agents))
         }
         if focus.isFocused == true {
             list.append(.init(id: "focus", kind: .focus, priority: 20, symbol: "moon.fill", tint: .indigo, title: "Do Not Disturb", tab: .home))
         }
         if controls.isKeepingAwake {
             list.append(.init(id: "awake", kind: .keepAwake, priority: 30, symbol: "cup.and.saucer.fill",
-                              tint: .accentBlue, title: "Keeping Awake", tab: .home))
+                              tint: .accent, title: "Keeping Awake", tab: .home))
         }
         if controls.micMuted {
             list.append(.init(id: "micmuted", kind: .micMuted, priority: IslandActivity.Priority.privacy - 1, symbol: "mic.slash.fill",
@@ -120,21 +120,9 @@ extension AppServices {
         return list.sorted { $0.priority > $1.priority }
     }
 
-    /// The island's size for `mode`. Music only needs its cover and visualizer
-    /// beside the notch, so its live island is narrower than other activities'.
+    /// The island's size for `mode`. Live activities hug their measured content.
     func islandSize(_ mode: IslandGeometry.Mode) -> CGSize {
-        let geometry = island.geometry
-        var size = geometry.size(mode, tab: island.tab)
-        switch compactActivities.first?.kind {
-        case .music?:
-            switch mode {
-            case .live: size.width = geometry.compact.width + 52
-            case .liveLyrics: size.width = geometry.compact.width + 96
-            default: break
-            }
-        default: break
-        }
-        return size
+        island.geometry.size(mode, tab: island.tab)
     }
 
     /// The island's current mode; shared by the view and hit-testing.

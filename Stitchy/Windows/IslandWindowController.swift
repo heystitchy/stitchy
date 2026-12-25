@@ -32,6 +32,8 @@ final class IslandWindowController: NSObject {
     private(set) var isVisible = false
     /// Hidden because the frontmost app is in full screen (setting).
     private var hiddenForFullScreen = false
+    /// Hidden while Glance owns the lock screen and plays its unlock animation.
+    private var yieldingToGlance = false
     private let lockObserver = ScreenLockObserver()
     private lazy var lockArt = LockScreenArtController(services: services)
 
@@ -39,6 +41,11 @@ final class IslandWindowController: NSObject {
     /// doesn't flicker between states (Settings › Hover sensitivity).
     private var hoverMargin: CGFloat { settings.hoverMargin }
     private let exitDelay: Duration = .milliseconds(260)
+
+    /// Trackpad pull / push in progress (see handlePull).
+    private var pullTotal: CGFloat = 0
+    private var pushArmed = false
+    private var swipe = Swipe()
 
     init(services: AppServices) {
         self.services = services
@@ -105,12 +112,34 @@ final class IslandWindowController: NSObject {
         islandLog.info("screen \(locked ? "locked" : "unlocked", privacy: .public)")
         model.collapse()
         model.isScreenLocked = locked
-        if locked, settings.lockScreenIsland, isVisible {
+        if locked, isVisible, settings.yieldToGlance, Glance.isRunning {
+            // Glance draws its own notch here (and retries on hover): one island, not two.
+            islandLog.info("lockscreen: yielding to Glance")
+            yieldingToGlance = true
+            setInteractive(false)
+            panel.orderOut(nil)
+        } else if locked, settings.lockScreenIsland, isVisible {
             hiddenForFullScreen = false
             panel.orderFrontRegardless()
         }
         lockArt.update(locked: locked)
-        if !locked, isVisible { model.showUnlocked() }
+        guard !locked, isVisible else { return }
+        if yieldingToGlance { returnAfterGlance() } else { model.showUnlocked() }
+    }
+
+    /// Glance plays its unlock animation in its notch; Stitchy skips its own unlock
+    /// card and comes back once Glance's notch has left the screen (at most ~6 s).
+    private func returnAfterGlance() {
+        Task { [weak self] in
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(150))
+                if !Glance.notchOnScreen() { break }
+            }
+            guard let self, self.yieldingToGlance, !self.model.isScreenLocked else { return }
+            islandLog.info("lockscreen: Glance done, island back")
+            self.yieldingToGlance = false
+            self.updateFullScreenVisibility()
+        }
     }
 
     func hide() {
@@ -125,8 +154,10 @@ final class IslandWindowController: NSObject {
     /// not visibleFrame), horizontally centred.
     @objc private func reposition() {
         guard let screen = ScreenLocator.screen(for: settings.display) else { return }
-        let size = IslandGeometry.panel
         let full = screen.frame
+        // Never wider than the display, or the clamp below shifts the panel off the notch.
+        let size = CGSize(width: min(IslandGeometry.panel.width, full.width), height: IslandGeometry.panel.height)
+        if model.panelWidth != size.width { model.panelWidth = size.width }
         var x = full.midX - size.width / 2 + settings.horizontalOffset
         x = min(max(x, full.minX), full.maxX - size.width)
         let frame = NSRect(
@@ -158,7 +189,7 @@ final class IslandWindowController: NSObject {
     /// (full screen), if enabled. Uses window bounds from CGWindowList,
     /// which needs no Screen Recording permission.
     private func updateFullScreenVisibility() {
-        guard isVisible else { return }
+        guard isVisible, !yieldingToGlance else { return }
         let hide = settings.hideInFullScreen && frontmostIsFullScreen()
         if hide != hiddenForFullScreen {
             hiddenForFullScreen = hide
@@ -239,6 +270,81 @@ final class IslandWindowController: NSObject {
             let consumed = MainActor.assumeIsolated { self.handleLocal(type, keyCode: keyCode) }
             return consumed ? nil : event
         }) { monitors.append(m) }
+        // Trackpad: pull down on the island to open it, push up on the open island's header to close it.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel], handler: { [weak self] event in
+            guard let self, event.hasPreciseScrollingDeltas else { return event }
+            // Fingers moving down is positive, whatever the scroll direction setting.
+            let down = event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
+            let began = event.phase.contains(.began), ended = event.phase.contains(.ended) || event.phase.contains(.cancelled)
+            let momentum = !event.momentumPhase.isEmpty
+            let fromTop = event.window.map { $0.frame.height - event.locationInWindow.y } ?? .infinity
+            let right = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+            let consumed = MainActor.assumeIsolated {
+                guard event.window === self.panel else { return false }
+                if self.handleSwipe(right: right, down: down, began: began, ended: ended, momentum: momentum, fromTop: fromTop) { return true }
+                return self.handlePull(down: down, began: began, ended: ended, momentum: momentum, fromTop: fromTop)
+            }
+            return consumed ? nil : event
+        }) { monitors.append(m) }
+    }
+
+    /// A sideways two-finger gesture. It has to travel a little before it counts as sideways or up and down.
+    private struct Swipe {
+        var x: CGFloat = 0, y: CGFloat = 0, last: CGFloat = 0
+        var allowed = false
+        var sideways: Bool?
+    }
+
+    /// Two fingers sideways move between pages. Returns true when consumed.
+    private func handleSwipe(right: CGFloat, down: CGFloat, began: Bool, ended: Bool, momentum: Bool, fromTop: CGFloat) -> Bool {
+        if momentum { return swipe.sideways == true }   // the coast after a swipe must not scroll the new page
+        if began {
+            // Pages with their own sideways rows keep them; the header swipes on every page.
+            let header = fromTop < model.geometry.notchHeight + 44
+            let ownsRows: Set<IslandTab> = [.shelf, .agents, .activity]
+            swipe = Swipe()
+            swipe.allowed = model.isExpanded && !model.isScreenLocked && !model.editingWidgets && (header || !ownsRows.contains(model.tab))
+        }
+        guard swipe.allowed else { return false }
+        swipe.x += right
+        swipe.y += down
+        if swipe.sideways == nil, abs(swipe.x) + abs(swipe.y) > 8 { swipe.sideways = abs(swipe.x) > abs(swipe.y) * 1.5 }
+        guard swipe.sideways == true else { return false }
+        if !ended { swipe.last = right }
+        model.swipePage(total: swipe.x, lastDelta: swipe.last, ended: ended)
+        return true
+    }
+
+    /// One trackpad gesture over the island. Returns true when consumed.
+    private func handlePull(down: CGFloat, began: Bool, ended: Bool, momentum: Bool, fromTop: CGFloat) -> Bool {
+        let threshold: CGFloat = 44
+        if model.isExpanded {
+            // Only a push that starts on the header closes it: scrolling a page below stays a scroll.
+            if began { pullTotal = 0; pushArmed = fromTop < model.geometry.notchHeight + 44 }
+            guard pushArmed, !momentum else { return false }
+            pullTotal = min(0, pullTotal + down)
+            if pullTotal < -threshold {
+                pushArmed = false
+                model.setPull(0)
+                model.collapse()
+            } else {
+                // The open island gives under the push and springs back if let go early.
+                model.setPull(ended ? 0 : pullTotal / threshold)
+            }
+            return true
+        }
+        guard !momentum else { return true }
+        if began { pullTotal = 0 }
+        pullTotal = max(0, pullTotal + down)
+        if pullTotal > threshold {
+            pullTotal = 0
+            model.setPull(0)
+            model.expand(.click)
+        } else {
+            // The island stretches with the finger and springs back if let go early.
+            model.setPull(ended ? 0 : pullTotal / threshold)
+        }
+        return true
     }
 
     private func removeMonitors() {
@@ -276,7 +382,7 @@ final class IslandWindowController: NSObject {
     }
 
     private func pointerMoved() {
-        guard !hiddenForFullScreen else { return }
+        guard !hiddenForFullScreen, !yieldingToGlance else { return }
         let inside = hitRect.contains(NSEvent.mouseLocation)
         setInteractive(inside)
         guard inside != model.isHovering else { return }
@@ -317,7 +423,7 @@ final class IslandWindowController: NSObject {
     private func clickedOutside() {
         // Global monitor: the click landed outside our panel.
         dragBaseline = NSPasteboard(name: .drag).changeCount
-        if settings.shelfEnabled, !model.isScreenLocked, !hiddenForFullScreen { dropCatcher.show(over: dropZone) }
+        if settings.shelfEnabled, !model.isScreenLocked, !hiddenForFullScreen, !yieldingToGlance { dropCatcher.show(over: dropZone) }
         if model.isExpanded { model.collapse() }
     }
 
@@ -328,7 +434,7 @@ final class IslandWindowController: NSObject {
     /// dragged". The drop target itself filters for file URLs. No
     /// pasteboard *contents* are read here.
     private func dragMoved() {
-        guard !hiddenForFullScreen, !model.isScreenLocked else { return }
+        guard !hiddenForFullScreen, !yieldingToGlance, !model.isScreenLocked else { return }
         if !isDragging {
             guard NSPasteboard(name: .drag).changeCount != dragBaseline else { return }
             isDragging = true

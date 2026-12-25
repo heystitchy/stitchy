@@ -17,6 +17,8 @@ final class ActivityFeed {
 
     func markRead() { unread = 0 }
 
+    func remove(_ event: ActivityEvent) { items.removeAll { $0.id == event.id } }
+
     func clear() {
         items.removeAll()
         unread = 0

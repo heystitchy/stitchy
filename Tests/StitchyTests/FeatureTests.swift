@@ -143,6 +143,67 @@ struct GeometryTests {
         #expect(model.geometry.compact.height == 36)
     }
 
+    @Test func liveIslandHugsItsContent() {
+        let settings = AppSettings(defaults: UserDefaults(suiteName: "stitchy.tests.\(UUID())")!)
+        settings.style = .island
+        let model = IslandModel(settings: settings)
+        let idle = model.geometry.compact
+        #expect(idle.width == 126)   // floating island: no shoulders, iPhone proportions
+        model.setLiveSlot(leading: true, width: 20)
+        model.setLiveSlot(leading: false, width: 18.4)
+        let short = model.geometry.compactLive.width
+        model.setLiveSlot(leading: false, width: 52)
+        let long = model.geometry.compactLive.width
+        #expect(long - short == CGFloat(2 * (52 - 20)))   // symmetric: the core stays centred
+        #expect(short < idle.width + 70)
+    }
+
+    @Test func homeWidgetChoicesAreSaved() {
+        let defaults = UserDefaults(suiteName: "stitchy.tests.\(UUID())")!
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.homeWidgets == HomeWidget.defaults)
+        settings.homeWidgets = ["music", "ext:ABC", "clock"]
+        settings.homeWidgets = HomeWidget.move(settings.homeWidgets, "clock", by: -5)
+        #expect(settings.homeWidgets == ["clock", "music", "ext:ABC"])
+        #expect(HomeWidget.move(settings.homeWidgets, "clock", by: 9) == ["music", "ext:ABC", "clock"])
+        #expect(AppSettings(defaults: defaults).homeWidgets == ["clock", "music", "ext:ABC"])
+        settings.notesEnabled = false
+        #expect(!HomeWidget.available(settings: settings, extensions: []).contains { $0.id == "notes" })
+
+        // Sizes persist; every widget comes in every size; an unknown size falls back to the default.
+        settings.homeWidgetSizes = ["upNext": "large", "battery": "wide", "clock": "huge"]
+        let reloaded = AppSettings(defaults: defaults).homeWidgetSizes
+        let widget = { (id: String) in HomeWidget.builtIn.first { $0.id == id }! }
+        #expect(HomeWidget.builtIn.allSatisfy { Set($0.sizes).isSuperset(of: WidgetSize.board) })
+        #expect(widget("upNext").size(in: reloaded) == .large)
+        #expect(widget("battery").size(in: reloaded) == .wide)
+        #expect(widget("clock").size(in: reloaded) == .small)
+        #expect(widget("music").size(in: reloaded) == .medium)
+    }
+
+    @Test func widgetsPackIntoGaps() {
+        // Large takes 2x2 at the left; mediums and smalls fill around it, row by row.
+        let cells = HomeWidget.pack([.large, .medium, .small, .medium, .small, .small], columns: 5)
+        #expect(cells.map(\.column) == [0, 2, 4, 2, 4, 0])
+        #expect(cells.map(\.row) == [0, 0, 0, 1, 1, 2])
+        // Home never scrolls: only what fits in two rows of five.
+        #expect(HomeWidget.fits([.large, .wide, .wide], columns: 5, rows: 2))
+        #expect(!HomeWidget.fits([.large, .wide, .wide, .small], columns: 5, rows: 2))
+        // Two-row sizes span the board: Tall + Extra Large + Tall fills it exactly.
+        #expect(HomeWidget.fits([.tall, .extraLarge, .tall], columns: 5, rows: 2))
+        #expect(!HomeWidget.fits([.tall, .extraLarge, .tall, .small], columns: 5, rows: 2))
+        // Minis are a third of a column by half a row: six fill one cell, and bigger sizes stay on whole cells.
+        #expect(HomeWidget.fits(Array(repeating: .mini, count: 6) + [.large, .wide, .wide], columns: 5, rows: 2) == false)
+        let minis = HomeWidget.pack([.mini, .mini, .small], columns: 5)
+        #expect(minis.map(\.column) == [0, 1.0 / 3, 1])
+        #expect(minis.map(\.row) == [0, 0, 0])
+        // The island hugs what's used: two Smalls are 2×1 cells, a Mini adds a third of a column and half a row.
+        #expect(WidgetBoard.usedSpan([.small, .small]) == CGSize(width: 2, height: 1))
+        #expect(WidgetBoard.usedSpan([.small, .mini]) == CGSize(width: 1 + 1.0 / 3, height: 1))
+        #expect(WidgetBoard.usedSpan([.tall]) == CGSize(width: 1, height: 2))
+        #expect(WidgetBoard.usedSpan([]) == CGSize(width: 2, height: 1))
+    }
+
     @Test func settingsResetKeepsUserData() {
         let defaults = UserDefaults(suiteName: "stitchy.tests.\(UUID())")!
         let settings = AppSettings(defaults: defaults)
